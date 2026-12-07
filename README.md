@@ -1,6 +1,6 @@
 # EdgeWright（开物）
 
-	开物: 无线混合信号硬件设计Agent。
+开物: 无线混合信号硬件设计Agent。
 
 > 开物成务：从一句需求出发，造出一块能工作的板子。
 
@@ -127,6 +127,12 @@ EdgeWright 不把这四个域当成四个独立的模板拼在一起，而是把
 - 智能家居设备
 - 便携测量仪器
 - 基于核心板或计算模块的载板与扩展板
+
+## 相关项目
+
+- [**TraceSurgeon（游刃）**](https://github.com/leeechsh/TraceSurgeon)：面向无线与混合信号板卡的约束驱动局部重布线与版图快速求解引擎。
+
+两者的分工是：**EdgeWright 决定改什么，TraceSurgeon 决定怎么改。** EdgeWright 从需求和约束出发，决定要生成或修改哪些电路和网络；TraceSurgeon 在版图几何上求解，负责局部重布线、等长调整和版图物理量的快速计算，不依赖大模型，也可以单独使用。EdgeWright 在布线和增量改版阶段调用 TraceSurgeon。
 
 ## 路线
 
