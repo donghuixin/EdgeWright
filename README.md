@@ -185,7 +185,7 @@ EdgeWright 不把这四个域当成四个独立的模板拼在一起，而是把
 |---|---|---|
 | [concept-sketch](skills/concept-sketch/SKILL.md) | 需求与构思 | 需求改写为规格，系统 / 结构 / 外观三张草图 |
 | [schematic-capture](skills/schematic-capture/SKILL.md) | 原理图 | 分模块搭建、设计注解、跨板网络核对 |
-| [mainboard-pcb](skills/mainboard-pcb/SKILL.md) | 主板 PCB | 锁定件、叠层规划、布线约束、导出与改版 |
+| [mainboard-pcb](skills/mainboard-pcb/SKILL.md) | 主板 PCB | 锁定件、叠层规划、布线约束、[高密度布线经验](skills/mainboard-pcb/high-density-routing.md)、导出与改版 |
 | [flex-pcb](skills/flex-pcb/SKILL.md) | 柔性板 | 弯折区规则、回流、板厚与 3D 导出 |
 | [enclosure-cad](skills/enclosure-cad/SKILL.md) | 结构 | 从器件包络到外壳实体，壁厚实测 |
 | [assembly-check](skills/assembly-check/SKILL.md) | 装配 | STEP 转换、按位号对齐、干涉与改版复核 |
