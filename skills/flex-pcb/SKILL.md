@@ -36,6 +36,8 @@ python scripts/flex_thin_bend.py flex.obj flex_bent.obj \
 
 弯折区内先按 0.2 mm 间隔切分网格，否则长条三角形会弯出折痕。
 
+从当前弯折段提取中性面弧长和转角，按板厂给定的半径基准换算后，运行[结构预算中的 bend 检查](../../docs/design-review.md)。
+
 ## 4. 检查清单
 
 - [ ] 弯折半径、补强和回流路径符合本版工艺与信号要求

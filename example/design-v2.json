@@ -1,0 +1,33 @@
+{
+  "revision": "demo-v2",
+  "sources": {
+    "scenario": "合成示例，1 s 采样与上传周期，所有输入仅供演算"
+  },
+  "radio": {"tx_dbm": 4, "tx_ma": 28},
+  "power": {
+    "usable_mah": 120, "nominal_v": 3.7, "eol_v": 3.1,
+    "series_ohm": 3, "min_input_v": 3, "min_life_h": 120,
+    "states": {
+      "sleep": {"duration_ms": 880, "other_ma": 0.04, "tx": false},
+      "sample": {"duration_ms": 100, "other_ma": 4, "tx": false},
+      "upload": {"duration_ms": 20, "other_ma": 3, "other_peak_ma": 8, "tx": true}
+    }
+  },
+  "link": {
+    "frequency_mhz": 2440, "distance_m": 30, "tx_gain_dbi": -2, "rx_gain_dbi": 0,
+    "extra_loss_db": 10, "sensitivity_dbm": -95, "min_margin_db": 10
+  },
+  "analog": {
+    "AFE1": {
+      "temperature_c": 25, "source_ohm": 10000, "voltage_nv_sqrt_hz": 12,
+      "current_pa_sqrt_hz": 0.5, "enbw_hz": 4000, "gain": 32,
+      "signal_uv_rms": 100, "adc_bits": 16, "adc_span_v": 2.5,
+      "max_noise_uv_rms": 0.9, "min_snr_db": 40
+    }
+  },
+  "mechanical": {
+    "battery_z": {"kind": "clearance", "available_mm": 7, "stack_mm": [5.4, 1], "tolerance_mm": 0.2, "min_gap_mm": 0.25},
+    "USB_y": {"kind": "opening", "opening_mm": 4.4, "part_mm": 3.2, "offset_mm": 0.5, "tolerance_mm": 0.15, "min_gap_mm": 0.2},
+    "FPC": {"kind": "bend", "arc_mm": 3, "angle_deg": 90, "tolerance_mm": 0.1, "min_radius_mm": 2}
+  }
+}

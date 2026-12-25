@@ -13,7 +13,8 @@
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
   <a href="example/README.md">可穿戴案例</a> ·
-  <a href="#运行两个改版检查">运行示例</a> ·
+  <a href="#跨域设计引擎">跨域设计引擎</a> ·
+  <a href="#运行两个改版检查">接口与装配示例</a> ·
   <a href="SKILL.md">Skill 入口</a> ·
   <a href="#star-history">Star History</a>
 </p>
@@ -51,6 +52,32 @@ git clone https://github.com/donghuixin/EdgeWright.git ~/.claude/skills/edgewrig
 > 主板换版了。请用两侧网表检查连接器，用固定器件对齐新版 STEP 和旧外壳，列出必须复核的开孔、弯折区和传感器位置。
 
 开始新设计时，助手会引导你[配置嘉立创 EDA 或 KiCad 的 MCP](https://github.com/donghuixin/low-power-iot-hardware-design/blob/main/references/11-eda-mcp-setup.md)。直接操作编辑器需要相应服务和权限。方案讨论、已有文件评审和下面两个示例都可以离线进行。
+
+## 跨域设计引擎
+
+**把发射功率提高 4 dB，电池还能撑 120 小时吗？** 用同一份工况文件记录发射档位和对应电流，就能同时看到通信收益和供电代价。工具也会检查每条模拟通道的噪声、整机间隙、开孔偏差与柔性板弯折半径。
+
+在仓库根目录用 Python 3.9+ 运行，只需标准库。
+
+```sh
+python3 scripts/design_review.py example/design-v1.json
+python3 scripts/design_review.py example/design-v2.json --baseline example/design-v1.json
+```
+
+第二条命令演示一次有意引入问题的改版。除了提高发射档位，还将前端等效噪声带宽扩大到 4 kHz，移动 USB 并缩短弯折段。以下为合成计算结果。
+
+| 检查 | 基准版 | 改版 | 目标 |
+|---|---:|---:|---:|
+| 链路余量 | 13.26 dB | 17.26 dB | ≥ 10 dB |
+| 估算续航 | 163.2 h | **113.7 h** | ≥ 120 h |
+| 峰值负载下输入电压 | 3.040 V | **2.992 V** | ≥ 3.000 V |
+| 输入等效噪声 | 0.672 µV RMS | **1.205 µV RMS** | ≤ 0.9 µV RMS |
+| 信噪比 | 43.45 dB | **38.38 dB** | ≥ 40 dB |
+| 电池方向间隙 | 0.40 mm | 0.40 mm | ≥ 0.25 mm |
+| USB 开孔单边间隙 | 0.35 mm | **−0.05 mm** | ≥ 0.20 mm |
+| 柔性板弯折半径 | 2.446 mm | **1.810 mm** | ≥ 2 mm |
+
+工具会标出 6 项超限并返回 `1`。加 `--json` 可读取结构化结果，加 `--watch` 可在当前 JSON 每次保存后自动复核。改版时 Skill 会引导更新设计输入，报告余量变化、删除项、放宽的门限和建议复测的项目。[字段、公式和适用范围](docs/design-review.md)
 
 ## 运行两个改版检查
 
@@ -123,7 +150,7 @@ python3 skills/assembly-check/scripts/align_by_refdes.py example/assembly-pairs.
 
 仓库提供设计流程、检查清单和 Python 工具。按需使用 NumPy 做坐标对齐、OCP 读取 STEP、Blender 处理网格与弯折。轮廓提取还需 Pillow 和 scikit-image。
 
-后续计划包括可复算的链路与噪声预算、嘉立创 EDA 工程读写、与 TraceSurgeon 的局部重布线联动，以及附原始测试记录的更多整机案例。
+后续计划包括嘉立创 EDA 工程读写、与 TraceSurgeon 的局部重布线联动，以及附原始测试记录的更多整机案例。
 
 - [low-power-iot-hardware-design](https://github.com/donghuixin/low-power-iot-hardware-design) 提供低功耗选型、功耗预算、布局布线与调试细则。
 - [TraceSurgeon（游刃）](https://github.com/leeechsh/TraceSurgeon) 关注约束驱动的局部重布线与版图求解。
