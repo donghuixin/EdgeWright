@@ -1,6 +1,6 @@
 # 跨域设计计算与改版复核
 
-每份 JSON 描述一个工况。用 Python 3.9 或以上版本从 EdgeWright 根目录运行，只依赖标准库。输入路径可以指向用户工程里的文件。
+连接编辑器时，先用 [MCP 同步](eda-sync.md) 自动生成输入和复核报告。离线计算时，每份 JSON 描述一个工况。用 Python 3.9 或以上版本从 EdgeWright 根目录运行，只依赖标准库。输入路径可以指向用户工程里的文件。
 
 ```sh
 python3 scripts/design_review.py example/design-v1.json

@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
   <a href="example/README.md">可穿戴案例</a> ·
+  <a href="#从编辑器自动复核">MCP 自动复核</a> ·
   <a href="#跨域设计引擎">跨域设计引擎</a> ·
   <a href="#运行两个改版检查">接口与装配示例</a> ·
   <a href="SKILL.md">Skill 入口</a> ·
@@ -52,6 +53,16 @@ git clone https://github.com/donghuixin/EdgeWright.git ~/.claude/skills/edgewrig
 > 主板换版了。请用两侧网表检查连接器，用固定器件对齐新版 STEP 和旧外壳，列出必须复核的开孔、弯折区和传感器位置。
 
 开始新设计时，助手会引导你[配置嘉立创 EDA 或 KiCad 的 MCP](https://github.com/donghuixin/low-power-iot-hardware-design/blob/main/references/11-eda-mcp-setup.md)。直接操作编辑器需要相应服务和权限。方案讨论、已有文件评审和下面两个示例都可以离线进行。
+
+## 从编辑器自动复核
+
+打开嘉立创 EDA 专业版的 PCB 或原理图页，或 KiCad 10 的 PCB，直接告诉 EdgeWright：
+
+> 请读取当前工程，沿用上次的设计目标，检查这次换料和 USB 移位影响了哪些预算。缺少的工况先查项目资料，再问我。
+
+助手通过 MCP 只读获取位号、规格、器件属性和 PCB 坐标，识别阻容值并保存参数来源。首次确认电路用途后，后续改版沿用绑定关系。例如更换一阶滤波器的电容后，工具会重算等效噪声带宽和信噪比。移动接口后，会按开孔基准复核单边间隙。用户可以直接用自然语言补充续航、传输距离等目标，无需填写 JSON。
+
+需要持续复核时，在助手中说“每 5 秒检查一次当前 PCB”。独立监听进程会轮询 MCP，发现采集字段变化后重新计算。仅能访问助手内置连接时，由助手在每次工程修改后重新读取。[接入方式、提取范围与命令](docs/eda-sync.md)
 
 ## 跨域设计引擎
 
@@ -150,7 +161,7 @@ python3 skills/assembly-check/scripts/align_by_refdes.py example/assembly-pairs.
 
 仓库提供设计流程、检查清单和 Python 工具。按需使用 NumPy 做坐标对齐、OCP 读取 STEP、Blender 处理网格与弯折。轮廓提取还需 Pillow 和 scikit-image。
 
-后续计划包括嘉立创 EDA 工程读写、与 TraceSurgeon 的局部重布线联动，以及附原始测试记录的更多整机案例。
+后续计划包括嘉立创 EDA 工程写入、与 TraceSurgeon 的局部重布线联动，以及附原始测试记录的更多整机案例。
 
 - [low-power-iot-hardware-design](https://github.com/donghuixin/low-power-iot-hardware-design) 提供低功耗选型、功耗预算、布局布线与调试细则。
 - [TraceSurgeon（游刃）](https://github.com/leeechsh/TraceSurgeon) 关注约束驱动的局部重布线与版图求解。
