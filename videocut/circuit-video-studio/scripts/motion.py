@@ -79,7 +79,7 @@ def music(c, dst):
             hit((t + g[j + 1]) / 2, "tick", -18)
         if j % 2 == 0:
             hit(t, "bell", -20, f=[440, 523, 659, 784, 880, 659, 587, 494][(j // 2) % 8], d=0.88)
-    for j in (4, 10, 12, c["via"] + 2, c["via"] + 8):
+    for _, j in c["chapters"][1:]:
         hit(max(0, g[j] - 0.43), "whoosh", -15, d=0.72)
     hit(0.04, "boom", -9, d=1.12)
     hit(0.5, "tick", -15)
@@ -147,6 +147,9 @@ def run():
         else:
             e["caption"] = captions[e["kind"]]
         e["caption"] = style.get("beats", {}).get(str(e["beat"]), e["caption"])
+    from inserts import compile_cuts
+    ev, shots, chapters = compile_cuts(pr, b, ev)
+    n = len(ev)
     if a.music and not a.beats:
         raise ValueError("Supply --beats with verified downbeats")
     bt = read(a.beats) if a.beats else {}
@@ -193,7 +196,7 @@ def run():
         credit=a.credit,
         modelLabel=style.get("modelLabel"),
         modelInset=max(0, min(0.07, float(style.get("modelInset", 0)))),
-        events=ev,
+        events=ev, shots=shots, chapters=chapters,
         models=count,
         grid=grid,
         heavy=heavy,
@@ -236,7 +239,7 @@ def run():
     else:
         music(cfg, cut)
     save(cut / "motion.json", cfg)
-    for f in ("index.html", "stage.js"):
+    for f in ("index.html", "stage.js", "studio.js"):
         shutil.copyfile(S / "assets/motion" / f, out / f)
     (out / "data.js").write_text(
         "window.MOTION="
@@ -254,7 +257,7 @@ def run():
             model_frames=count,
             credit=a.credit,
             drc="not evaluated",
-            simulation="none",
+            simulation="2D DC example" if any(s["kind"] == "flow" for s in shots) else "none",
             timing="edited replay",
         ),
     )
@@ -295,9 +298,14 @@ def run():
 
         pg.route("**/*", local)
         pg.goto("https://motion.invalid/01_material/motion/index.html")
-        pg.wait_for_function("window.READY===true", timeout=30000)
+        pg.wait_for_function("window.READY===true", timeout=90000)
         sheet = Image.new("RGB", (1536, 1152))
         ids = [0, 5, 9, 11, 13, min(15, v - 1), v - 1, v + 1, v + 4, v + 6, v + 9, n - 2]
+        if shots:
+            ranges = [i for _, i in chapters] + [n]
+            mids = [(a+b-1)//2 for a,b in zip(ranges, ranges[1:])]
+            ids = [mids[round(k*(len(mids)-1)/11)] for k in range(12)]
+            ids[0], ids[-1] = 0, n-2
         for k, j in enumerate(ids):
             frame = Image.open(
                 io.BytesIO(record.frame(pg, grid[j] + 0.6 * (grid[j + 1] - grid[j])))

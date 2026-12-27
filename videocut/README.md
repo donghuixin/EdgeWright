@@ -4,6 +4,10 @@
 
 ![九秒示例的三处抽帧，依次为原理图、主板卡片和整机装配](preview.jpg)
 
+## 电路动效与实拍
+
+从[完整步骤](circuit-video-studio/references/studio.md)开始。先备好板图和原理图局部，按需渲染绿色薄板、卫星器件环绕和单层地铜回流。用 [VideoRecord](../videorecord/) 采集编辑器窗口，按[插镜示例](circuit-video-studio/assets/studio.example.json)接入逐拍时间线。没有插镜时保留原七章。
+
 ## 先跑一个 9 秒示例
 
 从 EdgeWright 仓库根目录执行，建议在 Python 3.11 虚拟环境中运行。示例读取本仓库 [docs/media](../docs/media) 的三段 GIF，合成 1080p、30 fps 的 H.264 视频与 AAC 配乐。中间一镜使用无字卡片。
@@ -39,7 +43,7 @@ python videocut/circuit-video-studio/scripts/studio.py build edge-demo --root ..
 | 三路对比 | [多路复盘](circuit-video-studio/references/compare.md) · 共用时钟、时间锚点和完成帧核对 |
 | 教程、章节长片 | [文案编排](circuit-video-studio/references/sequence.md) · 镜头登记、离线选镜台、Markdown 脚本和 MP4 章节 |
 
-模板只含通用代码与配置。用户的工程、角色帧、照片、录屏、音乐和测量报告按需在工作区提供。原工作室专用的自动录屏和散热示范需另备可信归档。板图动画只按导出的几何重建，不能证明布线耗时、DRC 或仿真结果。
+模板只含通用代码与配置。用户的工程、角色帧、照片、录屏、音乐和测量报告按需在工作区提供。旧版 source 自动操作录制和散热示范需另备可信归档。板图动画只按导出的几何重建，不能证明布线耗时、DRC 或仿真结果。
 
 ## 回归检查
 

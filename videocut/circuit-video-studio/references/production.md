@@ -46,7 +46,7 @@ inspect 会读取本期 media 和 02_capture，生成 05_check/inventory/index.j
 
 ## 另备归档时的硬件输入
 
-只有原工作室的自动录制、source 镜头和散热 demo 需要此模式。将 CIRCUIT_STUDIO_ROOT 指向可信归档，包含 03_workflow/flow.py、01_sources/record-69e5006 与 01_sources/1minVideo。设置 CIRCUIT_STUDIO_LEGACY=1 后会加载该目录的 Python 代码。完成后取消该变量即可回到文件模式。普通剪辑无需设置。
+采集指定编辑器窗口可独立使用 [VideoRecord](../../../videorecord/README.md)，录像副本走 file 镜头。只有原工作室的自动录制、source 镜头和散热 demo 需要此模式。将 CIRCUIT_STUDIO_ROOT 指向可信归档，包含 03_workflow/flow.py、01_sources/record-69e5006 与 01_sources/1minVideo。设置 CIRCUIT_STUDIO_LEGACY=1 后会加载该目录的 Python 代码。完成后取消该变量即可回到文件模式。普通剪辑无需设置。
 
 init 预置归档中的示例页，以下路径相对 01_material。真实工程需先更换相应输入，检查截图及源文件。只换名称不会改变数据。
 

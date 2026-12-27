@@ -1,0 +1,2 @@
+-r requirements.txt
+pyamg>=5.1

@@ -13,6 +13,10 @@ p.add_argument("--frames", type=int, default=1)
 p.add_argument("--fps", type=int, default=30)
 p.add_argument("--width", type=int, default=1280)
 p.add_argument("--samples", type=int, default=5)
+p.add_argument("--orbit", nargs="+", metavar="REF", help="Core then front-side satellites")
+p.add_argument("--green", action="store_true")
+p.add_argument("--display-mm", type=float, help="Visual thickness only")
+p.add_argument("--optix", action="store_true")
 p.add_argument("--save", action="store_true")
 args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:])
 src = Path(args.board)
@@ -34,6 +38,16 @@ S.render.engine = "CYCLES"
 S.cycles.samples = args.samples
 S.cycles.use_denoising = True
 S.cycles.max_bounces = 3
+if args.optix:
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = "OPTIX"
+    prefs.refresh_devices()
+    for dev in prefs.devices:
+        dev.use = dev.type == "OPTIX"
+    if not any(dev.use for dev in prefs.devices):
+        raise RuntimeError("No OptiX device")
+    S.cycles.device = "GPU"
+    S.cycles.denoiser = "OPTIX"
 S.render.resolution_x = args.width
 S.render.resolution_y = round(args.width * 9 / 16)
 S.render.resolution_percentage = 100
@@ -63,6 +77,8 @@ def mat(name, c, m=0, r=0.36):
 
 
 mask = mat("Ceramic white", (0.63, 0.71, 0.74), 0.23)
+if args.green:
+    mask = mat("Emerald mask", (0.005, 0.135, 0.057), 0.24, 0.32)
 ic = mat("Graphite", (0.014, 0.019, 0.03), 0.16)
 ink = mat("Laser marking", (0.5, 0.56, 0.61), 0.32)
 silver = mat("Nickel", (0.47, 0.52, 0.55), 0.84, 0.26)
@@ -139,7 +155,15 @@ def disk(x, y, z, r, m):
 outline = bpy.data.curves.new("PCB outline", "CURVE")
 outline.dimensions = "2D"
 outline.fill_mode = "BOTH"
-thick = b["thickness"] or 1.6
+if args.display_mm is not None and (not math.isfinite(args.display_mm) or args.display_mm <= 0):
+    raise ValueError("Display thickness must be positive")
+thick = args.display_mm or b["thickness"] or 1.6
+if thick <= 0 or not math.isfinite(thick):
+    raise ValueError("Invalid display thickness")
+selected = args.orbit or []
+moving = {}
+if selected and (len(set(selected)) != len(selected) or len(selected) < 2 or args.frames < 9):
+    raise ValueError("Orbit needs one core, distinct satellites and at least nine frames")
 outline.extrude = thick / 2
 outline.materials.append(mask)
 obj("Board", outline, (0, 0, -thick / 2))
@@ -192,6 +216,7 @@ for q in b["parts"]:
     h = max(c + v / 2 for a, c, u, v in dims) - min(c - v / 2 for a, c, u, v in dims)
     if min(w, h) <= 0:
         continue
+    nv, nf, prior = len(verts), len(faces), set(S.objects) if r in selected else None
     if len(pads) == 2 and max(w, h) < 4.8:
         w *= 0.83
         h *= 0.83
@@ -224,6 +249,29 @@ for q in b["parts"]:
                     z + 0.23,
                     0.58,
                 )
+    if r in selected:
+        if r in moving:
+            raise ValueError(f"Ambiguous reference {r}")
+        tags = set(S.objects) - prior
+        body = bpy.data.meshes.new("Package " + r)
+        body.from_pydata(
+            [(i - x, j - y, k) for i, j, k in verts[nv:]],
+            [],
+            [tuple(i - nv for i in face) for face in faces[nf:]],
+        )
+        for m in mats:
+            body.materials.append(m)
+        body.polygons.foreach_set("material_index", idx[nf:])
+        del verts[nv:], faces[nf:], idx[nf:]
+        package = obj("Orbit " + r, body, (x, y, 0))
+        edge = package.modifiers.new("Machined edge", "BEVEL")
+        edge.width, edge.segments = 0.028, 3
+        for tag in tags:
+            tag.parent = package
+            tag.location -= package.location
+        moving[r] = package, package.location.copy(), math.hypot(w, h) / 2
+if selected and set(selected) != set(moving):
+    raise ValueError(f"Missing or unsupported front footprints: {set(selected) - set(moving)}")
 for a, c, d, h, *_ in b["vias"]:
     disk(a - X, Y - c, 0.009, min(0.11, d / 3), base)
 box(0, 0, -thick - W * 0.105, W * 12, W * 12, 0.3, ground)
@@ -259,12 +307,69 @@ S.camera = C
 S.frame_end = args.frames
 frames = []
 full = max(W / 0.7, H * 16 / 9 / 0.76)
+if selected:
+    core, origin, core_radius = moving[selected[0]]
+    satellites = selected[1:]
+    count = len(satellites)
+    max_radius = max(moving[n][2] for n in satellites)
+    ring = max(core_radius + max_radius + 1, (max_radius + 0.4) / math.sin(math.pi / max(2, count)))
+    extent = max((loc - origin).length + rad for _, loc, rad in moving.values())
+    for item in S.objects:
+        if (
+            item.type not in ("MESH", "CURVE", "FONT")
+            or item.parent
+            or item.name.startswith("Orbit ")
+        ):
+            continue
+        item.hide_render = True
+        item.keyframe_insert("hide_render", frame=1)
+        item.hide_render = False
+        item.keyframe_insert("hide_render", frame=math.ceil(2 * args.frames / 3) + 1)
+    S.world.color = (0.024, 0.046, 0.083)
+
+
+def ease(x):
+    x = max(0, min(1, x))
+    return x * x * (3 - 2 * x)
+
+
 for j in range(args.frames):
     t = j / max(1, args.frames - 1) if args.frames > 1 else 1
     t = t * t * (3 - 2 * t)
     C.rotation_euler = Euler((t * 0.68, 0, t * -0.35), "XYZ")
     C.location = C.rotation_euler.to_matrix() @ Vector((0, 0, W * 3))
     cam.ortho_scale = full * (1 + 0.09 * t)
+    if selected:
+        shot = j * 3 // args.frames
+        begin = math.ceil(shot * args.frames / 3)
+        end = math.ceil((shot + 1) * args.frames / 3) - 1
+        q = (j - begin) / (end - begin)
+        z = max(2.4, ring * 0.31)
+        tilt = [0.15 + 0.35 * q, 1.05 - 0.34 * q, 0.67 - 0.51 * ease(q)][shot]
+        C.rotation_euler = Euler((tilt, 0, -0.25 + 0.38 * q), "XYZ")
+        focus = origin + Vector((0, 0, z * (1 - ease(q)) if shot == 2 else 0.55))
+        C.location = focus + C.rotation_euler.to_matrix() @ Vector((0, 0, 3 * W))
+        cam.ortho_scale = (4.25, 3.55, 4.35)[shot] * (
+            max(ring + max_radius, extent) if shot == 2 else ring + max_radius
+        )
+        core.location = origin + Vector((0, 0, z * (1 - ease(q * 2.4)) if shot == 2 else 0.2))
+        core.keyframe_insert("location", frame=j + 1)
+        for i, ref in enumerate(satellites):
+            part, target, _ = moving[ref]
+            a = 2 * math.pi * i / count + 1.4 * (shot + q if shot < 2 else 2 + 0.24 * q)
+            mix = ease((q - 0.12 * i / count) / 0.46) if shot == 2 else 0
+            height = (
+                z * (1 - ease((q - 0.5 - 0.19 * i / count) / 0.29))
+                if shot == 2
+                else 0.52 + 0.34 * math.sin(2 * a)
+            )
+            part.location = (origin + Vector((ring * math.cos(a), ring * math.sin(a), 0))).lerp(
+                target, mix
+            )
+            part.location.z = height
+            part.rotation_euler.z = 0.5 * math.sin(a) * (1 - mix)
+            part.keyframe_insert("location", frame=j + 1)
+            part.keyframe_insert("rotation_euler", frame=j + 1)
     C.keyframe_insert("location", frame=j + 1)
     C.keyframe_insert("rotation_euler", frame=j + 1)
     cam.keyframe_insert("ortho_scale", frame=j + 1)
@@ -276,11 +381,18 @@ for j in range(args.frames):
             width_mm=cam.ortho_scale,
         )
     )
+S.frame_set(args.frames)
+errors = {n: (o.location - target).length for n, (o, target, _) in moving.items()}
+if any(e > 0.001 for e in errors.values()):
+    raise RuntimeError("Orbit landing differs from source centers")
 (D / "camera.json").write_text(
     json.dumps(
         dict(
             source=b["sha256"],
             model="front placement proxy",
+            orbit=selected,
+            landing_error_mm=errors,
+            display_mm=thick,
             center_mm=[X, Y],
             fps=args.fps,
             width=args.width,
@@ -291,7 +403,7 @@ for j in range(args.frames):
     "utf8",
 )
 if args.save:
-    blend = D / "assembly.blend"
+    blend = D / ("orbit.blend" if selected else "assembly.blend")
     if blend.exists():
         raise FileExistsError(blend)
     if not bpy.app.background or bpy.data.filepath:

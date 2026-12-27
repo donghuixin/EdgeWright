@@ -1,0 +1,7 @@
+[
+  {"name":"DDR_A0","nets":["DRAM_A_DATA0"]},
+  {"name":"DDR_A1","nets":["DRAM_A_DATA1"]},
+  {"name":"DDR_B0","nets":["DRAM_B_DATA0"]},
+  {"name":"DDR_B1","nets":["DRAM_B_DATA1"]},
+  {"name":"switching_copper","nets":["PMIX_LX1","PMIX_LX2","PMIX_LX3"]}
+]

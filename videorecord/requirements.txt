@@ -1,0 +1,3 @@
+Pillow>=10
+windows-capture>=2.0.1,<3; sys_platform == "win32"
+numpy>=1.26; sys_platform == "win32"

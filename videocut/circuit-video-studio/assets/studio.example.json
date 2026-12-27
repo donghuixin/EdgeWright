@@ -1,0 +1,59 @@
+[
+  {
+    "before": "place",
+    "kind": "capture",
+    "id": "buck",
+    "beats": 2,
+    "caption": "PMIC"
+  },
+  {
+    "before": "place",
+    "kind": "schematic",
+    "id": "pmic",
+    "beats": 8,
+    "caption": "PMIC"
+  },
+  {
+    "before": "fan",
+    "kind": "capture",
+    "id": "layout",
+    "beats": 2,
+    "caption": "PCB"
+  },
+  {
+    "before": "fan",
+    "kind": "orbit",
+    "beats": 12,
+    "caption": "U1"
+  },
+  {
+    "before": "via",
+    "kind": "nets",
+    "nets": [
+      "DRAM_A_DATA0",
+      "DRAM_A_DATA1",
+      "DRAM_A_DATA2",
+      "DRAM_A_DATA3",
+      "DRAM_A_DATA4",
+      "DRAM_A_DATA5",
+      "DRAM_A_DATA6",
+      "DRAM_A_DATA7",
+      "DRAM_A_DATA8",
+      "DRAM_A_DATA9",
+      "DRAM_A_DATA10",
+      "DRAM_A_DATA11",
+      "DRAM_A_DATA12",
+      "DRAM_A_DATA13",
+      "DRAM_A_DATA14",
+      "DRAM_A_DATA15"
+    ],
+    "beats": 4,
+    "caption": "LPDDR4"
+  },
+  {
+    "before": "finish",
+    "kind": "flow",
+    "beats": 8,
+    "caption": "GND  /  100 mA"
+  }
+]

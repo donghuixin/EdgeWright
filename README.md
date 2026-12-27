@@ -16,6 +16,8 @@
   <a href="#从编辑器自动复核">MCP 自动复核</a> ·
   <a href="#跨域设计引擎">跨域设计引擎</a> ·
   <a href="#运行两个改版检查">接口与装配示例</a> ·
+  <a href="skills/mainboard-pcb/layout-review.md">布局布线复盘</a> ·
+  <a href="videorecord/">窗口录制</a> ·
   <a href="videocut/">视频剪辑</a> ·
   <a href="SKILL.md">Skill 入口</a> ·
   <a href="#star-history">Star History</a>
@@ -167,6 +169,12 @@ python3 skills/assembly-check/scripts/align_by_refdes.py example/assembly-pairs.
 - [low-power-iot-hardware-design](https://github.com/donghuixin/low-power-iot-hardware-design) 提供低功耗选型、功耗预算、布局布线与调试细则。
 - [TraceSurgeon（游刃）](https://github.com/leeechsh/TraceSurgeon) 关注约束驱动的局部重布线与版图求解。
 - [easyeda-agent](https://github.com/zhoushoujianwork/easyeda-agent) 展示了嘉立创 EDA 自动化、保存后回读和案例复核的实践。
+
+## 从电路复核到工程视频
+
+1. [布局布线复盘](skills/mainboard-pcb/layout-review.md)从主器件与卫星器件、BGA 扇出、分组走线与回流讲到跨 EDA 验收。用 [routing_review.py](scripts/routing_review.py) 检查通道容量、分层线长、孔跨和铜区记录。
+2. [VideoRecord](videorecord/) 采集指定编辑器窗口或登记已有截图，原件与校验记录保存在本地项目中。
+3. [VideoCut](videocut/) 将原理图逐笔绘制、PCB 局部实图、Blender 环绕、网络高亮和单层直流示例插入[同一条节拍时间线](videocut/circuit-video-studio/references/studio.md)，也可以按文案组装多模板长片。
 
 ## Star History
 

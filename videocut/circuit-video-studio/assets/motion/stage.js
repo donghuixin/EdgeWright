@@ -53,7 +53,7 @@ const routes=R.map(([l,arr])=>{
  return ids.map(([i,x,p,d])=>[i,x/(sum||1)*.64+p*.26,Math.max(.016,d*.26)])
 });
 let phases=[['开场',0],['摆件',4],['扇出',10],['逐层走线',12],['过孔',C.via],['叠层',C.via+2],['成品',C.via+8]];
-const imgs=[],poses=[];
+const imgs=[],poses=[],extraImages=C.shots.map(s=>(s.urls||[]).map(getImage));
 function getImage(url){const a=new Image();a.src=url;return a}
 for(let i=1;i<=C.models;i++)imgs.push(getImage('../model/'+String(i).padStart(4,'0')+'.png'));
 for(let u of C.poses)poses.push(getImage(u));
@@ -62,14 +62,15 @@ function card(n,x,y,a,co){rect(x,y,243,43,a?'#213347':'#121d30',7);rect(x+13,y+1
 function render(t){
  let pos=C.grid.findIndex(s=>s>t)-1;if(pos===-2)pos=C.grid.length-2;
  let j=Math.max(0,pos),f=cl((t-C.grid[j])/(C.grid[j+1]-C.grid[j])),u=pos<0?0:j+f;
+ const now=u,ev=C.events[j],extra=ev.insert>=0,chapter=C.chapters.reduce((a,q,k)=>now>=q[1]?k:a,0);u=ev.sourceBeat+f;
  let idx=phases.reduce((a,q,k)=>u>=q[1]?k:a,0),v=C.via,bb=idx===3?Math.min(R.length-1,Math.floor((u-12)/2)):-1;
  let active=bb>=0?R[bb][0]:-1,p=bb>=0?(u-12)/2-bb:0,stack=u>=v+2&&u<v+8;
  let r=cl((u-v-8)/4),intro=u<4,fin=u>=v+8,fade=intro?1-ease(u-3):fin?ease((u-v-8)*2):0;
- let model=imgs.length&&(intro||fin),phase=C.events[j],meter=Math.min(100,Math.round(cl(u/(C.count-1))*100));
+ let model=!extra&&imgs.length&&(intro||fin),phase=C.events[j],meter=Math.min(100,Math.round(cl(now/(C.count-1))*100));
  let bg=g.createRadialGradient(930,510,40,960,540,1120);bg.addColorStop(0,'#152640');bg.addColorStop(1,'#070c16');rect(0,0,1920,1080,bg);
  for(let y=100;y<990;y+=32)for(let x=0;x<1920;x+=32)circle(g,x,y,1.1,'#29405b');
  g.save();
- if(!model||fade<1){
+ if(extra)drawInsert(ev,f);else if(!model||fade<1){
    let k=stack?Math.sin(Math.PI*cl((u-v-2)/6)):0,mid=cl((u-v-2.7)/4.6)*(L.length-1),gap=Math.min(154,510/Math.max(1,L.length-1))*k;
    g.translate(960,540);
    if(stack){
@@ -123,11 +124,12 @@ function render(t){
     }else g.drawImage(im,0,0,1920,1080);g.restore()}
  let bars=fin?ease((u-v-9)*.6):0;
  rect(0,0,1920,85+bars*16,'#070e1af5');rect(0,978-bars*14,1920,102+bars*14,'#070e1af7');
- phases.forEach(([n,a],z)=>{let x=57+z*194;tx(n,x,43,25,z===idx?gold:soft);if(z===idx)rect(x,76,119,4,gold)});
- rect(0,83,1920,2,'#2b3b52');rect(0,83,1920*cl(u/C.count),3,gold);
+ const first=Math.max(0,Math.min(chapter-5,C.chapters.length-12));
+ C.chapters.slice(first,first+12).forEach(([n,a],z)=>{let x=45+z*1420/Math.min(12,C.chapters.length),on=z+first===chapter;tx(n,x,43,25,on?gold:soft);if(on)rect(x,76,98,4,gold)});
+ rect(0,83,1920,2,'#2b3b52');rect(0,83,1920*cl(now/C.count),3,gold);
  const scale=1+(C.heavy.includes(j)?.06:.03)*Math.exp(-f*7);
  g.save();g.translate(1685,45);g.scale(scale,scale);rect(-167,-31,333,62,'#edf1fa',10);tx('回放进度',-148,-6,21,ink);tx(meter+'%',142,-6,25,ink,'right','Consolas');rect(-145,13,290,6,'#bcc4d2',3);rect(-145,13,2.9*meter,6,meter>=80?'#cb573e':meter>=50?'#ea9c2b':'#148c77',3);g.restore();
- if(!intro&&!fin){
+ if(!extra&&!intro&&!fin){
     let tag=stack?'铜层':bb>=0?'走线层':'板图';
     tx(tag,50,171,25,soft);tx(stack?String(1+Math.round(cl((u-v-2.7)/4.6)*(L.length-1))).padStart(2,'0')+' / '+L.length:bb>=0?String(bb+1).padStart(2,'0')+' / '+R.length:idx===1?'PCB':B.main,48,226,45,white,'left','Consolas');
     if(!stack){
@@ -144,7 +146,7 @@ function render(t){
     if(poses.length&&!stack){const y=894-(1-f)**2*17;g.save();g.globalAlpha=.38;g.fillStyle='#000';g.beginPath();g.ellipse(148,925,77,11,0,0,7);g.fill();g.restore();g.drawImage(poses[Math.floor(t*C.poseFps)%poses.length],31,y-197,229,229)}
     if(idx===2&&B.fan.length){let chip=F.find(o=>o.ref===B.main);let [x,y]=at([chip.x,chip.y]);g.save();g.translate(960-bw/2-4,540-bh/2-4);g.lineWidth=3;g.strokeStyle='#ffe397';g.beginPath();g.arc(x,y,45+100*(u-10),0,7);g.globalAlpha=cl(1-(u-10)/2);g.stroke();g.restore()}
  }
- if(intro||fin){
+ if(!extra&&(intro||fin)){
     const words=C.title.split(/\s+\/\s+/);
     if(words.length===2&&C.modelInset){tx(words[0],52,169,36,white);tx(words[1],53,214,28,gold,'left','Consolas');tx(S.copper+' Cu',54,254,22,soft)}
     else {tx(C.title,52,174,34,white);tx(S.copper+' Cu   /   '+S.routes.length+' 走线层',54,222,24,gold)}
@@ -153,7 +155,7 @@ function render(t){
  const cap=phase.caption;
  tx(cap,58,1023,32,white);
  tx(C.credit,1860,1012,21,soft,'right','"Microsoft YaHei",sans-serif',400);
- tx('成板重建  /  动画进度',1860,1047,20,soft,'right','"Microsoft YaHei",sans-serif',400);
+ tx(extra?C.shots[ev.insert].label:'成板重建  /  动画进度',1860,1047,20,soft,'right','"Microsoft YaHei",sans-serif',400);
 }
 document.title=C.title+' · PCB 回放';
 const btn=el('#play'),slider=el('#time'),D=C.grid.at(-1);slider.max=D;
@@ -163,6 +165,6 @@ let raf=0;function loop(){if(music.paused)return;if(music.currentTime>=D){stop()
 function jump(t){stop();music.currentTime=t;show(t)}
 slider.oninput=()=>jump(+slider.value);btn.onclick=async()=>{if(!music.paused)return stop();if(music.currentTime>=D-.06)jump(0);await music.play();btn.textContent='暂停';loop()};
 music.onended=()=>{stop();show(D)};
-for(const [n,j]of phases){let e=document.createElement('button');e.textContent=n;e.onclick=()=>jump(C.grid[j]);el('#jump').append(e)}
+for(const [n,j]of C.chapters){let e=document.createElement('button');e.textContent=n;e.onclick=()=>jump(C.grid[j]);el('#jump').append(e)}
 window.FILM_DURATION=D;
-Promise.all([...imgs,...poses].map(a=>a.decode())).then(()=>{show(0);el('#note').textContent=C.credit;window.frameAt=(t,q=.96)=>{render(t);return cv.toDataURL('image/jpeg',q)};window.READY=true}).catch(e=>{el('#note').textContent=String(e);throw e})
+Promise.all([...imgs,...poses,...extraImages.flat()].map(a=>a.decode())).then(()=>{show(0);el('#note').textContent=C.credit;window.frameAt=(t,q=.96)=>{render(t);return cv.toDataURL('image/jpeg',q)};window.READY=true}).catch(e=>{el('#note').textContent=String(e);throw e})
