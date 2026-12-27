@@ -1,0 +1,74 @@
+[
+  {
+    "id": "showcase",
+    "name": "工程展示",
+    "reference": "工程实录",
+    "hook": "这次设计具体改了哪里？",
+    "stages": [
+      "结果预览",
+      "原理图与约束",
+      "二维布局",
+      "三维定位",
+      "验证与限制"
+    ],
+    "inputs": "原始录屏、项目记录、参数或验证报告",
+    "source": "rendered-wide.json + final.mp4",
+    "output": "showcase.01 … 按分镜切分",
+    "method": "截取已确认的动作，给尺寸、读数和前后差留出阅读时间。五屏预览仅用于有足够素材的场景。",
+    "color": "#6be5be"
+  },
+  {
+    "id": "motion",
+    "name": "布线卡点",
+    "reference": "板图几何",
+    "hook": "从焊盘出发，线怎样穿过这块板？",
+    "stages": [
+      "板框",
+      "器件进场",
+      "引脚扇出",
+      "逐层走线",
+      "过孔与叠层"
+    ],
+    "inputs": "板图几何、主器件、拍点、可选模型和仿真",
+    "source": "motion.json + motion.mp4",
+    "output": "motion.place / fan / route / via / stack 等",
+    "method": "按物理层或连接组分批点亮，匹配俯视与斜视坐标。主动作落强拍，保留中间空拍。",
+    "color": "#f5ba64"
+  },
+  {
+    "id": "lesson",
+    "name": "制作教程",
+    "reference": "逐步演示",
+    "hook": "怎样让别人照着做出来？",
+    "stages": [
+      "准备板图",
+      "安排角色与进度",
+      "三维衔接",
+      "验证依据",
+      "剪辑复查"
+    ],
+    "inputs": "步骤文案、每步的画面、输入和验收依据",
+    "source": "lesson.md + 已登记的步骤示范",
+    "output": "lesson.01 … 步骤卡，可插入示范动作",
+    "method": "每一步说明输入、动作、结果。先完整定位，再局部放大。不具备的仿真或建模步骤可以替换。",
+    "color": "#86baff"
+  },
+  {
+    "id": "compare",
+    "name": "横向评测",
+    "reference": "同条件对照",
+    "hook": "同一条件下，差异究竟在哪？",
+    "stages": [
+      "统一条件",
+      "三路同步",
+      "逐项揭示",
+      "局部举证",
+      "下一步验证"
+    ],
+    "inputs": "源片、真实时间日志或回放说明、同尺度图、指标来源",
+    "source": "compare.json + compare.mp4",
+    "output": "compare.race / table / focus 等",
+    "method": "三路共用时钟，已完成的单独停表。三列按同一顺序落定，讲到哪一路就点亮哪一路。",
+    "color": "#fb957e"
+  }
+]

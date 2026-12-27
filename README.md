@@ -16,6 +16,7 @@
   <a href="#从编辑器自动复核">MCP 自动复核</a> ·
   <a href="#跨域设计引擎">跨域设计引擎</a> ·
   <a href="#运行两个改版检查">接口与装配示例</a> ·
+  <a href="videocut/">视频剪辑</a> ·
   <a href="SKILL.md">Skill 入口</a> ·
   <a href="#star-history">Star History</a>
 </p>

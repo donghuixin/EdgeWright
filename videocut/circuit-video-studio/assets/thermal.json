@@ -1,0 +1,63 @@
+{
+  "title": "散热片越大越好？",
+  "series": "热设计实验室",
+  "label": "稳态估算",
+  "bpm": 120,
+  "format": "wide",
+  "role": "claude",
+  "template": "thermal",
+  "shots": [
+    {
+      "source": "verifier3d-thermal",
+      "state": 3,
+      "duration": 3,
+      "title": "散热片\n越大越好？",
+      "metric": "0.90 W",
+      "note": "固定 U1 功耗，换三档散热器",
+      "pose": "02_thinking"
+    },
+    {
+      "source": "verifier-thermal",
+      "state": 0,
+      "duration": 3,
+      "title": "不装散热器",
+      "pose": "03_panic",
+      "note": "环境 25 °C，自然对流",
+      "metric": "{temp} °C"
+    },
+    {
+      "source": "verifier3d-thermal",
+      "state": 1,
+      "duration": 2.5,
+      "title": "小散热器",
+      "note": "热阻约 20 K/W",
+      "metric": "{temp} °C"
+    },
+    {
+      "source": "verifier-thermal",
+      "state": 2,
+      "duration": 2.5,
+      "title": "中散热器",
+      "note": "热阻约 10 K/W",
+      "metric": "{temp} °C"
+    },
+    {
+      "source": "verifier3d-thermal",
+      "state": 3,
+      "duration": 3,
+      "title": "大散热器",
+      "note": "热阻约 4 K/W",
+      "metric": "{temp} °C"
+    },
+    {
+      "source": "verifier-thermal",
+      "state": 3,
+      "duration": 4.5,
+      "title": "从中档换大档",
+      "note": "若目标是 50 °C，中档已低于目标",
+      "metric": "再降 {gap} °C",
+      "pose": "05_relaxed",
+      "summary": true
+    }
+  ]
+}

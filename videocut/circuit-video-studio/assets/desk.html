@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio · 模板与分镜</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09111d;color:#edf4ff;font:15px/1.65 "Microsoft YaHei",sans-serif;--a:#72eac8}main{max-width:1560px;padding:24px 3.4%;margin:auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:28px}h2{font-size:20px}small,p,.hint{color:#a8bbd2}small{font:13px/1.65 "Microsoft YaHei",sans-serif}b,a{color:var(--a)}a{text-decoration:none}button,input,textarea{font:inherit;color:inherit;background:#101d2e;border:1px solid #2e435a;border-radius:8px;padding:6px 11px}button{cursor:pointer}button:hover,a:hover{color:#fff;border-color:var(--a)}button:disabled{opacity:.45}button.primary{background:var(--a);color:#071522;font-weight:bold}article,aside{background:#0f1a2a;border:1px solid #243550;border-radius:14px;overflow:hidden}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0}article{cursor:pointer;transition:.15s}article:hover,article.active{border-color:var(--col)}article img{width:100%;display:block;aspect-ratio:16/9;object-fit:contain;background:#020812}article div{padding:11px 16px 14px}article h3{color:var(--col);font-size:18px}article p{font-size:13px}section{display:grid;grid-template-columns:minmax(0,1.33fr) minmax(400px,1fr);gap:22px}aside{padding:17px}video{display:block;width:100%;background:#020812;aspect-ratio:16/9;border-radius:10px;margin-bottom:14px}
+#info{padding:12px 0}#info p{margin:5px 0}#tray{display:grid;gap:8px}#tray div,.unit{background:#111f32;border-radius:9px;padding:10px 12px}#tray span{flex:1}#list{overflow:auto;max-height:680px;display:grid;gap:9px;margin-top:12px}#list button,#tray button{padding:3px 10px}input,textarea{width:100%;margin-top:7px;background:#091422;font-size:14px}.unit input{padding:4px 8px}.unit b{font:14px Consolas,monospace}.bar{padding:8px 0 4px}#total{font:18px Consolas}footer{margin-top:20px;color:#9cafc7}.tag{font:bold 12px Consolas;letter-spacing:1.6px}button:focus-visible{outline:2px solid var(--a)}
+@media(max-width:980px){section{grid-template-columns:1fr}#cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){#cards{gap:6px}article div{padding:7px}article p{display:none}h1{font-size:22px}}
+</style>
+<main><header><div><b class="tag">CIRCUIT  /  VIDEO STUDIO</b><h1>模板库与长片分镜</h1></div><div class="row"><button id="watch">播放组合成片</button><button id="demo">载入组合示例</button><button class="primary" id="export">导出文案 .md</button></div></header>
+<div id="cards"></div><section><div><video controls preload="metadata" id="v"></video><div class="row"><h2 id="now"></h2><button id="whole">加入整套</button></div>
+<div id="info"></div><div id="tray"></div></div>
+<aside><div class="row"><h2>我的剪辑顺序</h2><b id="total"></b><button id="clear">清空</button></div><input id="title" aria-label="片名" placeholder="输入片名">
+<div class="hint bar">选择左边的片段，填写章节和文案。原画面已有文字时保留原字。导出的 Markdown 可交给 Studio 合成。</div>
+<div id="list"></div></aside></section><footer>本机工作台　·　编辑只保存在当前页面。离开前请导出文案。预览播放已渲染的文件，调整顺序后须重新合成。<br>每个素材包保留来源、入出帧、工程结论及字幕。参考视频仅供研究。</footer></main>
+<script>
+const config=__STUDIO_CONFIG__, $=k=>document.getElementById(k), v=$('v');
+const groups=config.groups,all=Object.fromEntries(groups.flatMap(g=>g.parts.map(p=>[p.id,p])));
+let choice=0, seq=[], end=null;
+const el=(tag,parent,t,cls)=>{const a=document.createElement(tag);parent.append(a);if(t!=null)a.textContent=t;if(cls)a.className=cls;return a};
+const btn=(parent,t,fn)=>{let b=el('button',parent,t);b.onclick=fn;return b};
+function play(src,a=0,b=null,auto=true){
+ end=b;v.pause();v.onloadedmetadata=null;
+ function go(){v.currentTime=a/30;if(auto)v.play().catch(()=>{})}
+ if(v.getAttribute('src')===src && v.readyState>=1)go();else{v.onloadedmetadata=go;v.src=src}
+}
+v.ontimeupdate=()=>{if(end!==null&&v.currentTime>=(end-.5)/30){v.pause();end=null}};
+function view(p){$('now').textContent=p.title;play(p.path,p.start,p.end)}
+function add(p,chapter=''){seq.push({key:p.id,chapter,copy:p.editable?p.line:''})}
+function choose(k,auto=true){
+ choice=k;let g=groups[k];
+ [...$('cards').children].forEach((x,i)=>x.classList.toggle('active',i===k));$('now').textContent=g.name;
+ $('info').replaceChildren();el('b',$('info'),g.stages.join('   →   '));el('p',$('info'),g.method);el('small',$('info'),'需要 '+g.inputs+'　·　参考 '+g.reference+'　');
+ $('tray').replaceChildren();
+ for(let p of g.parts){
+  let row=el('div',$('tray'),null,'row');btn(row,'▶',()=>view(p));el('span',row,p.title);el('small',row,((p.end-p.start)/30).toFixed(2)+'s');btn(row,'＋ 加入',()=>{add(p);draw();$('list').scrollTop=1e6})
+ }
+ play(g.path,0,null,auto)
+}
+function draw(){
+ $('list').replaceChildren();let f=0;
+ seq.forEach((u,i)=>{
+ let p=all[u.key],node=el('div',$('list'),null,'unit'),r=el('div',node,null,'row');
+ el('b',r,String(i+1).padStart(2,'0')+'  '+p.id+'  /  '+(f/30).toFixed(1)+'s');f+=p.end-p.start;
+ let controls=el('span',r); btn(controls,'▶',()=>view(p));
+ for(let [sign,d] of [['↑',-1],['↓',1]])btn(controls,sign,()=>{let j=i+d;if(seq[j]){[seq[i],seq[j]]=[seq[j],seq[i]];draw()}}).disabled=!seq[i+d];
+ btn(controls,'×',()=>{seq.splice(i,1);draw()});
+ let h=el('input',node);h.placeholder='可选章节名';h.value=u.chapter;h.oninput=()=>u.chapter=h.value;
+ if(p.editable){let a=el('input',node);a.placeholder='此镜字幕';a.value=u.copy;a.oninput=()=>u.copy=a.value}
+ else el('small',node,p.title+'　·　保留画内文字')
+ });
+ $('total').textContent=seq.length+' 镜 / '+(f/30).toFixed(1)+' s';$('export').disabled=!seq.length
+}
+function script(){
+ let out='# '+($('title').value.trim()||config.id)+'\n';
+ for(let x of seq){if(x.chapter.trim())out+='\n## '+x.chapter.trim()+'\n';out+='@'+x.key+(x.copy.trim()?' | '+x.copy.trim():'')+'\n'}
+ return out
+}
+$('export').onclick=()=>{let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([script()],{type:'text/markdown;charset=utf-8'}));link.download=config.id+'-story.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)};
+$('whole').onclick=()=>{groups[choice].parts.forEach((p,i)=>add(p,i===0?groups[choice].name:''));draw()};
+$('clear').onclick=()=>{seq=[];draw()};
+$('demo').onclick=()=>{seq=config.sequence.map(x=>({...x}));$('title').value=config.name;draw()};
+$('watch').onclick=()=>{play(config.movie);$('now').textContent=config.name};
+$('watch').hidden=!config.movie;$('demo').hidden=!config.sequence.length;
+groups.forEach((g,k)=>{let c=el('article',$('cards'));c.style.setProperty('--col',g.color);c.tabIndex=0;c.onclick=()=>choose(k);c.onkeydown=e=>{if(e.key==='Enter')choose(k)};el('img',c).src=g.poster;let d=el('div',c);el('h3',d,'0'+(k+1)+'　'+g.name);el('p',d,g.hook)});
+$('title').value=config.name;choose(0,false);draw();
+</script></html>

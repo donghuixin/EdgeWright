@@ -1,0 +1,4 @@
+interface:
+  display_name: "电路 Video Studio"
+  short_description: "剪辑硬件展示、PCB 布线、科研回顾与照片卡片，支持多路评测和章节长片"
+  default_prompt: "用 $circuit-video-studio 根据我的工程、照片、录屏和文案选择合适的模板，完成素材、录制、剪辑和核验。如果有多个主题，组合成带章节的长片。"
