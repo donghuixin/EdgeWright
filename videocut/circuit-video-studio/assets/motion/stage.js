@@ -122,7 +122,7 @@ function render(t){
       g.drawImage(im,im.width-1,0,1,im.height,1920-w,h,w,1080-2*h);
       g.drawImage(im,w,h,1920-2*w,1080-2*h)
     }else g.drawImage(im,0,0,1920,1080);g.restore()}
- let bars=fin?ease((u-v-9)*.6):0;
+ let bars=fin&&!extra?ease((u-v-9)*.6):0;
  rect(0,0,1920,85+bars*16,'#070e1af5');rect(0,978-bars*14,1920,102+bars*14,'#070e1af7');
  const first=Math.max(0,Math.min(chapter-5,C.chapters.length-12));
  C.chapters.slice(first,first+12).forEach(([n,a],z)=>{let x=45+z*1420/Math.min(12,C.chapters.length),on=z+first===chapter;tx(n,x,43,25,on?gold:soft);if(on)rect(x,76,98,4,gold)});
@@ -167,4 +167,5 @@ slider.oninput=()=>jump(+slider.value);btn.onclick=async()=>{if(!music.paused)re
 music.onended=()=>{stop();show(D)};
 for(const [n,j]of C.chapters){let e=document.createElement('button');e.textContent=n;e.onclick=()=>jump(C.grid[j]);el('#jump').append(e)}
 window.FILM_DURATION=D;
+fullNavigation();
 Promise.all([...imgs,...poses,...extraImages.flat()].map(a=>a.decode())).then(()=>{show(0);el('#note').textContent=C.credit;window.frameAt=(t,q=.96)=>{render(t);return cv.toDataURL('image/jpeg',q)};window.READY=true}).catch(e=>{el('#note').textContent=String(e);throw e})

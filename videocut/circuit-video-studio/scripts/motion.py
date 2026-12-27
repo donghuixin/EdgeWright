@@ -107,6 +107,9 @@ def run():
     p.add_argument("--pose", default="01_writing")
     p.add_argument("--no-role", action="store_true")
     p.add_argument("--build", action="store_true")
+    p.add_argument(
+        "--full", action="store_true", help="Require the full schematic and all placements"
+    )
     p.add_argument("--no-preview", action="store_true")
     a = p.parse_args()
     root = root_of(a.root)
@@ -119,6 +122,8 @@ def run():
     model = mat / "model"
     for d in [out, cut, qc, exp]:
         d.mkdir(parents=True, exist_ok=True)
+    if a.full and not (mat / "full-project.json").is_file():
+        raise ValueError("Run full_project.py before a complete schematic and layout build")
     b = read(mat / "board.json")
     if b["schema"] != "pcb-motion/1" or not b["routing"]:
         raise ValueError("Export board.json with motion_board.py")
@@ -128,9 +133,10 @@ def run():
     n = len(ev)
     style = read(mat / "motion-style.json") if (mat / "motion-style.json").is_file() else {}
     # Concise factual labels derived from this board. Optional per-chapter overrides.
+    n_parts = sum(p.get("foot") != "free pad" and not p.get("free_pad") for p in b["parts"])
     captions = dict(
         intro=f"{len(b['layers'])} 层铜   /   {len(b['tracks']):,} 段走线",
-        place=f"{len(b['parts']):,} 个封装   /   {b['summary']['pads']:,} 个焊盘",
+        place=f"{n_parts:,} 个器件   /   {b['summary']['pads']:,} 个焊盘",
         fan=f"{b['main']}   /   {len(b['fan'])} 段扇出" if b["fan"] else b["main"],
         via=f"{len(b['vias']):,} 个过孔",
         stack=f"{len(b['layers'])} 层铜   /   层距放大",
@@ -148,6 +154,7 @@ def run():
             e["caption"] = captions[e["kind"]]
         e["caption"] = style.get("beats", {}).get(str(e["beat"]), e["caption"])
     from inserts import compile_cuts
+
     ev, shots, chapters = compile_cuts(pr, b, ev)
     n = len(ev)
     if a.music and not a.beats:
@@ -196,7 +203,9 @@ def run():
         credit=a.credit,
         modelLabel=style.get("modelLabel"),
         modelInset=max(0, min(0.07, float(style.get("modelInset", 0)))),
-        events=ev, shots=shots, chapters=chapters,
+        events=ev,
+        shots=shots,
+        chapters=chapters,
         models=count,
         grid=grid,
         heavy=heavy,
@@ -253,6 +262,8 @@ def run():
             board=b["source"],
             sha256=b["sha256"],
             summary=b["summary"],
+            components=n_parts,
+            scope="full" if any(s["kind"] == "book" for s in shots) else "board replay",
             warnings=b["warnings"],
             model_frames=count,
             credit=a.credit,
@@ -303,9 +314,9 @@ def run():
         ids = [0, 5, 9, 11, 13, min(15, v - 1), v - 1, v + 1, v + 4, v + 6, v + 9, n - 2]
         if shots:
             ranges = [i for _, i in chapters] + [n]
-            mids = [(a+b-1)//2 for a,b in zip(ranges, ranges[1:])]
-            ids = [mids[round(k*(len(mids)-1)/11)] for k in range(12)]
-            ids[0], ids[-1] = 0, n-2
+            mids = [(a + b - 1) // 2 for a, b in zip(ranges, ranges[1:])]
+            ids = [mids[round(k * (len(mids) - 1) / 11)] for k in range(12)]
+            ids[0], ids[-1] = 0, n - 2
         for k, j in enumerate(ids):
             frame = Image.open(
                 io.BytesIO(record.frame(pg, grid[j] + 0.6 * (grid[j + 1] - grid[j])))

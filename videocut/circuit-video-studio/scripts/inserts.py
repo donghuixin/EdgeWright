@@ -7,6 +7,8 @@ import re
 from PIL import Image
 
 LABEL = dict(
+    book="全图",
+    layout="布局",
     intro="开场",
     place="摆件",
     fan="扇出",
@@ -36,6 +38,8 @@ def material(project, board, spec):
     name = spec.get("id", "")
     if k in ("capture", "schematic") and not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name):
         raise ValueError("Invalid material ID")
+    if k in ("book", "layout") and "_data" in spec:
+        return spec["_data"]
     if k == "capture":
         root = project / "02_capture"
         info = load(root / (name + ".json"))
@@ -110,6 +114,56 @@ def material(project, board, spec):
 def compile_cuts(project, board, base):
     plan = project / "01_material/studio.json"
     specs = load(plan) if plan.exists() else []
+    if any("_data" in item or item["kind"] in ("layout", "book") for item in specs):
+        raise ValueError("Full chapters are built from full-project.json")
+    mat = project / "01_material"
+    full = mat / "full-project.json"
+    if full.exists():
+        from full_project import placement
+
+        data = load(full)
+        layout = placement(board)
+        pages = data["pages"]
+        if (
+            data["schema"] != "full-project/1"
+            or data["board"] != sha(mat / "board.json")
+            or data["layout"] != layout
+            or not pages
+            or set(data["links"]) != set(layout["refs"])
+        ):
+            raise ValueError("Stale full-project data")
+        from collections import Counter
+
+        expected = Counter((ref, n) for ref, entries in data["links"].items() for n, _ in entries)
+        actual = Counter((row[0], j) for j, page in enumerate(pages, 1) for row in page["units"])
+        if actual != expected or set(row[0] for row in actual) != set(layout["refs"]):
+            raise ValueError("Incomplete schematic page or subunit mapping")
+        urls = []
+        for j, page in enumerate(pages, 1):
+            name = f"{j:03}.png"
+            if sha(mat / "sheets" / name) != page["image"]:
+                raise ValueError("Missing or modified full page")
+            urls.append("../sheets/" + name)
+        per = data.get("beats_per_sheet", 6)
+        if type(per) != int or per < 4:
+            raise ValueError("Use at least four beats per full page")
+        specs.insert(
+            0,
+            dict(
+                kind="book",
+                before="intro",
+                beats=len(pages) * per,
+                _data=dict(pages=pages, urls=urls, per=per, label="全页原理图  /  工程回放"),
+            ),
+        )
+        specs.append(
+            dict(
+                kind="layout",
+                before="place",
+                beats=20,
+                _data=dict(**layout, label="封装示意  /  双面落位"),
+            )
+        )
     anchors = {e["kind"] for e in base}
     if any(s["before"] not in anchors or type(s["beats"]) != int or s["beats"] < 1 for s in specs):
         raise ValueError("Unknown cut point or invalid beat count")
@@ -135,6 +189,21 @@ def compile_cuts(project, board, base):
                         )
                     )
                 shots.append(shot)
-            chapters.append([LABEL[k], len(events)])
-        events.append(dict(e, beat=len(events), sourceBeat=e["beat"], insert=-1, offset=0))
+            if k != "place" or not full.exists():
+                chapters.append(
+                    ["成板" if k == "intro" and full.exists() else LABEL[k], len(events)]
+                )
+        if k != "place" or not full.exists():
+            events.append(dict(e, beat=len(events), sourceBeat=e["beat"], insert=-1, offset=0))
+    for e in events:
+        if e["kind"] == "book":
+            shot = shots[e["insert"]]
+            j = e["offset"] // shot["per"]
+            title = re.sub(r"^\d+[_ -]+", "", shot["pages"][j]["title"]).replace("_", " ")
+            e["caption"] = f"{j + 1:02} / {len(shot['pages']):02}    {title}"
+        if e["kind"] == "layout":
+            shot = shots[e["insert"]]
+            e["caption"] = (
+                f"正面  {len(shot['top'])}    /    背面  {len(shot['back'])}    /    共  {len(shot['refs'])}  个器件"
+            )
     return events, shots, chapters

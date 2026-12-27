@@ -172,6 +172,8 @@ python3 skills/assembly-check/scripts/align_by_refdes.py example/assembly-pairs.
 
 ## 从电路复核到工程视频
 
+[完整原理图和器件布局](videocut/circuit-video-studio/references/full-project.md)按页核对多单元器件和每个板上位号。支持原理图逐页回放、双面落位、按位号查图和保存后坐标复核。
+
 1. [布局布线复盘](skills/mainboard-pcb/layout-review.md)从主器件与卫星器件、BGA 扇出、分组走线与回流讲到跨 EDA 验收。用 [routing_review.py](scripts/routing_review.py) 检查通道容量、分层线长、孔跨和铜区记录。
 2. [VideoRecord](videorecord/) 采集指定编辑器窗口或登记已有截图，原件与校验记录保存在本地项目中。
 3. [VideoCut](videocut/) 将原理图逐笔绘制、PCB 局部实图、Blender 环绕、网络高亮和单层直流示例插入[同一条节拍时间线](videocut/circuit-video-studio/references/studio.md)，也可以按文案组装多模板长片。

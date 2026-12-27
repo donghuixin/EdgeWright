@@ -5,7 +5,9 @@ function drawInsert(event, fraction) {
  const frames = extraImages[event.insert];
  g.save();
  g.beginPath(); g.rect(0,86,1920,892); g.clip();
- if (shot.kind === 'capture' || shot.kind === 'orbit') {
+ if(shot.kind==='book')drawSheet(shot,frames,event.offset+fraction);
+ else if(shot.kind==='layout')drawLayout(shot,p);
+ else if (shot.kind === 'capture' || shot.kind === 'orbit') {
    const im = frames[Math.round(p * (frames.length-1))];
    const s = Math.min(1920/im.width,892/im.height) * (shot.kind==='capture' ? .95+.05*ease(p) : 1);
    const w = im.width*s, h = im.height*s;
@@ -71,4 +73,145 @@ function drawInsert(event, fraction) {
    }
  }
  g.restore();
+}
+
+
+// Always finish on the complete print, including bus graphics, symbols, notes and title block.
+function drawSheet(shot,frames,time){
+ const i=Math.min(frames.length-1,Math.floor(time/shot.per)),j=time/shot.per-i;
+ const page=shot.pages[i],im=frames[i],z=Math.min(1520/page.width,858/page.height);
+ const w=page.width*z,h=page.height*z,left=960-w/2,top=532-h/2;
+ const u=cl((j-.09)/.68);
+ g.save();g.translate(left,top);g.scale(z,z);
+ g.globalAlpha=.15+.85*ease(j/.16);g.drawImage(im,0,0,page.width,page.height);
+ g.globalAlpha=1;
+ if(u<1){
+   // Hide only as-yet undrawn centerlines. The other pixels remain from the source print.
+   const lanes=7;
+   g.lineCap='round';
+   const fronts=[];
+   g.beginPath();
+   for(let k=0;k<page.wires.length;k++){
+     const [x,y,X,Y]=page.wires[k];
+     const rank=k*lanes/page.wires.length;
+     const v=cl((u-(rank%1)*.78)/.22);
+     if(v>=1)continue;
+     const a=x+v*(X-x),b=y+v*(Y-y);
+     g.moveTo(a,b);g.lineTo(X,Y);
+     if(v>0)fronts.push([x,y,a,b]);
+   }
+   g.strokeStyle='#0a1625';g.lineWidth=2.1;g.stroke();
+   for(const [x,y,a,b] of fronts){
+     g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.lineWidth=1.15;
+     g.strokeStyle='#62f7dd';g.stroke();circle(g,a,b,1.42,'#e9fffc');
+   }
+   for(let k=0;k<page.units.length;k++){
+     const [,x,y]=page.units[k],a=(j-k/page.units.length*.17)/.12;
+     if(a>=0&&a<1){g.globalAlpha=1-a;g.strokeStyle=gold;g.lineWidth=1.2;g.beginPath();g.arc(x,y,4+11*a,0,7);g.stroke()}
+   }
+ }
+ g.restore();
+ const n=shot.pages.length;
+ tx('SCH',62,167,22,soft,'left','Consolas');
+ tx(String(i+1).padStart(2,'0'),58,222,60,white,'left','Consolas');
+ for(let k=0;k<n;k++){
+   const y=300+615*k/n;
+   rect(64,y,k===i?80:33,Math.min(5,500/n),k===i?gold:k<i?mint:'#374760');
+ }
+ if(page.units.length){
+   tx('器件单元',1660,165,22,soft);
+   tx(String(page.units.length),1659,216,44,white,'left','Consolas');
+   const refs=[...new Set(page.units.map(q=>q[0]))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
+   const step=Math.max(1,Math.ceil(refs.length/18));
+   for(let k=0;k<refs.length;k++){
+     const col=k%step,row=Math.floor(k/step);
+     tx(refs[k],1660+col*225/step,296+row*33,Math.min(19,74/step),k/refs.length<j*2?mint:soft,'left','Consolas',400);
+   }
+ }
+}
+
+// Footprint envelopes are derived from pad bounds. Physical pad centers are never moved at rest.
+function drawLayout(shot,p){
+ const both=shot.top.length&&shot.back.length;
+ const phase=!both?2:p<.36?0:p<.84?1:2;
+ const ids=phase===0?shot.top:phase===1?shot.back:[...shot.back,...shot.top];
+ const u=!both?cl(p/.85):phase===0?p/.36:phase===1?(p-.36)/.48:1;
+ const mirror=phase===1||(!shot.top.length&&phase===2);
+ g.save();g.translate(960,532);g.scale(mirror?-1:1,1);g.translate(-bw/2-4,-bh/2-4);
+ g.beginPath();for(const v of B.edges)for(let j=0;j<v.length;j++)g[j?'lineTo':'moveTo'](...at(v[j]));
+ g.fillStyle='#0c352f';g.fill('evenodd');
+ blend(outline);
+ for(const i of shot.free)if(phase===2||(phase===0)===(F[i].side==='F.Cu'))part(g,F[i]);
+ let landed=0;
+ for(const [k,i] of ids.entries()){
+   const item=F[i],a=ease((u-.78*k/ids.length)/.115);
+   if(a<=0)continue;
+   const [x,y]=at([item.x,item.y]);
+   const front=item.side==='F.Cu';
+   g.save();g.globalAlpha=a*(both&&phase===2&&!front?.5:1);
+   g.translate(0,-38*(1-a));
+   const box=item.pads.map(pad=>{
+     const [px,py]=at(pad),r=pad[4]*Math.PI/180;
+     const dx=(Math.abs(Math.cos(r))*pad[2]+Math.abs(Math.sin(r))*pad[3])*K/2;
+     const dy=(Math.abs(Math.sin(r))*pad[2]+Math.abs(Math.cos(r))*pad[3])*K/2;
+     return [px-dx,py-dy,px+dx,py+dy];
+   });
+   const edge=(n,f,d)=>box.length?f(...box.map(b=>b[n])):d;
+   const l=edge(0,Math.min,x-3),t=edge(1,Math.min,y-3);
+   const w=edge(2,Math.max,x+3)-l,h=edge(3,Math.max,y+3)-t;
+   rect(l-1,t-1,w+2,h+2,'#101925',1.8);
+   part(g,item);
+   g.strokeStyle=front?'#ffbd78':'#81c4ff';g.lineWidth=.8;g.strokeRect(l-1,t-1,w+2,h+2);
+   if(w>38&&h>20){
+     g.save();g.translate(l+w/2,t+h/2);if(mirror)g.scale(-1,1);
+     rect(-18,-9,36,18,'#142336ec',3);tx(item.ref,0,0,12,white,'center','Consolas');g.restore();
+   }
+   if(a<1)circle(g,x,y,7*(1-a)+2,'#8dffdd9e');else landed++;
+   g.restore();
+ }
+ g.restore();
+ tx(phase===0?'正面':phase===1?'背面':'整板',58,170,28,soft);
+ tx(landed+' / '+ids.length,56,225,34,mint,'left','Consolas');
+ tx(mirror?'BOTTOM  /  外侧视角':phase===0?'TOP':'TOP  /  双面叠合',1860,170,23,white,'right');
+}
+
+
+function fullNavigation(){
+ const book=C.shots.find(s=>s.kind==='book'),layout=C.shots.find(s=>s.kind==='layout');
+ if(!book||!layout)return;
+ const start=kind=>C.events.find(e=>e.kind===kind).beat;
+ const bar=document.createElement('footer');
+ const select=document.createElement('select');
+ select.setAttribute('aria-label','原理图页');
+ select.style.cssText='font:inherit;color:#def;background:#112338;padding:6px';
+ const input=document.createElement('input');
+ input.placeholder='查位号，例如 U1';input.setAttribute('aria-label','查位号');
+ input.style.cssText='font:inherit;background:#112338;color:#fff;padding:6px;min-width:120px;max-width:240px';
+ const result=document.createElement('span');
+ const button=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b};
+ const openSheet=i=>{select.selectedIndex=i;jump(C.grid[start('book')+(i+1)*book.per-1])};
+ book.pages.forEach((p,i)=>select.add(new Option(p.title,String(i))));
+ select.onchange=()=>openSheet(select.selectedIndex);
+ bar.append(select,button('逐笔回放',()=>jump(C.grid[start('book')+select.selectedIndex*book.per])),
+            button('正面',()=>jump(C.grid[start('layout')+7])),
+            button('背面',()=>jump(C.grid[start('layout')+16])),
+            button('整板',()=>jump(C.grid[start('layout')+19])),input,result);
+ el('#jump').after(bar);
+ function lookup(){
+   result.replaceChildren();
+   const ref=Object.keys(layout.refs).find(k=>k.toUpperCase()===input.value.trim().toUpperCase());
+   if(!ref){result.textContent=input.value?'未匹配位号':'';return}
+   const part=F[layout.refs[ref]],front=part.side==='F.Cu';
+   const pages=book.pages.map((page,i)=>page.units.some(u=>u[0]===ref)?i:-1).filter(i=>i>=0);
+   result.append(document.createTextNode(ref+'  ·  '+part.x.toFixed(3)+', '+part.y.toFixed(3)+' mm  '));
+   for(const i of pages)result.append(button('第 '+(i+1)+' 页',()=>openSheet(i)));
+   result.append(button(front?'正面定位':'背面定位',()=>{
+     jump(C.grid[start('layout')+(front?7:16)]);
+     const [x,y]=at([part.x,part.y]);
+     const px=960+(front?1:-1)*(x-4-bw/2),py=532+y-4-bh/2;
+     g.save();g.beginPath();g.arc(px,py,26,0,Math.PI*2);g.lineWidth=3;g.strokeStyle=mint;g.stroke();
+     rect(px-40,py-61,80,30,ink,6);tx(ref,px,py-46,20,mint,'center','Consolas');g.restore();
+   }));
+ }
+ input.addEventListener('input',lookup);
 }

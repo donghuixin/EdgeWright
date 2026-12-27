@@ -2,6 +2,8 @@
 
 接到工程演示、布线卡点、PCB 生长和多层展开任务时，先分清用户要看成片还是学制作。成片让板图占据画面，教程用章节导航、步骤角标、放大框、逐拍表和局部慢放讲清过程。需要两个版本时共用同一份板图与时钟。已有讲解片、温升图表或实录仍可用原流程。
 
+完整工程按[全图与双面布局](full-project.md)扩展基础七章。仅有 PCB 几何时可先输出板图预览，标明原理图未覆盖。
+
 ## 七章动效板
 
 按 16∶9、1080p、30 fps、129 BPM 预排。打开 01_material/motion/index.html 可拖动和跳章，--build 同步导出 04_export/motion.mp4。短字幕按板图统计生成。需要局部改文案时，在项目 01_material/motion-style.json 写入可选字段。captions 按 intro、place、fan、via、stack、finish 设置，layers 按 F.Cu 等物理层名覆盖，beats 按从零开始的拍号覆盖，modelLabel 标明模型来源。不要手改生成的 data.js。重建时校验模型来源和板图校验值，旧版等位装配须注明版本。

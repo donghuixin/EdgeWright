@@ -4,6 +4,8 @@
 
 ![九秒示例的三处抽帧，依次为原理图、主板卡片和整机装配](preview.jpg)
 
+整板默认采用[完整原理图与全器件布局](circuit-video-studio/references/full-project.md)。支持图页跳转、逐笔连线、按位号定位和立创保存后位置复核。
+
 ## 电路动效与实拍
 
 从[完整步骤](circuit-video-studio/references/studio.md)开始。先备好板图和原理图局部，按需渲染绿色薄板、卫星器件环绕和单层地铜回流。用 [VideoRecord](../videorecord/) 采集编辑器窗口，按[插镜示例](circuit-video-studio/assets/studio.example.json)接入逐拍时间线。没有插镜时保留原七章。
