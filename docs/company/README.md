@@ -155,4 +155,4 @@ python scripts/verify_model_ui.py --browser PATH_TO_CHROME
 python scripts/verify_reports.py --browser PATH_TO_CHROME
 ```
 
-[Orca 的组织方式与本项目取舍](orca.md) · [开发计划](plan.md) · [原生 CLI 测试与边界](lceda.md)
+[开发计划](plan.md) · [原生 CLI 测试与边界](lceda.md)
