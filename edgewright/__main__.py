@@ -1,0 +1,162 @@
+"""EdgeWright project commands. Every command uses the same durable company state."""
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+from .catalog import ACTIONS, encode
+from .company import Company
+from .planning import demo, suggest, wish
+
+
+def parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-w", "--workspace", default=argparse.SUPPRESS, help="项目目录")
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="JSON 输出")
+    top = argparse.ArgumentParser(prog="python -m edgewright", description="EdgeWright 硬件设计工作台", parents=[common])
+    subs = top.add_subparsers(dest="cmd", required=True)
+
+    def command(name, help_text):
+        return subs.add_parser(name, help=help_text, parents=[common])
+
+    for name, help_text in (("init", "初始化项目"), ("roles", "列出岗位、工具与默认技能"), ("status", "查看团队与工单")):
+        command(name, help_text)
+    p = command("new", "招聘工程师，可重复创建同岗成员")
+    p.add_argument("role")
+    p.add_argument("--name")
+    p = command("specialize", "从岗位模板派生新岗位")
+    p.add_argument("code")
+    for opt in ("like", "title", "mission"):
+        p.add_argument("--" + opt, required=True)
+    for name, help_text in (("pause", "暂停领取"), ("resume", "恢复领取"), ("note", "追加交接笔记")):
+        p = command(name, help_text)
+        p.add_argument("agent")
+        if name == "note":
+            p.add_argument("text")
+    p = command("wish", "从产品愿望组队，默认仅派工，可预览")
+    p.add_argument("text")
+    p.add_argument("--roles", nargs="+")
+    p.add_argument("--preview", action="store_true")
+    p = command("assign", "指定岗位实例与前置工单")
+    p.add_argument("agent")
+    p.add_argument("action", nargs="?", choices=list(ACTIONS), default="consult")
+    p.add_argument("--title")
+    p.add_argument("--input", dest="source")
+    p.add_argument("--after", type=int, nargs="*", default=[])
+    p.add_argument("--resource", default="")
+    p = command("put", "导入或修订一份设计输入")
+    p.add_argument("source")
+    p.add_argument("path")
+    command("get", "输出当前输入").add_argument("source")
+    p = command("claim", "宿主领取一份研判任务")
+    p.add_argument("--task", type=int)
+    p.add_argument("--lease", type=int, default=900)
+    for cmd, label in (("complete", "宿主提交建议"), ("heartbeat", "续期领取")):
+        p = command(cmd, label)
+        p.add_argument("run")
+        p.add_argument("--token", help="也可通过 EW_TOKEN 环境变量提供")
+        if cmd == "complete":
+            p.add_argument("answer_file")
+    p = command("show", "查看交付、校验结果与历史")
+    p.add_argument("task", type=int)
+    p.add_argument("--attempt", type=int)
+    for name, help_text in (("accept", "用户验收交付"), ("return", "退回并重排下游"), ("retry", "重试执行失败的任务")):
+        p = command(name, help_text)
+        p.add_argument("task", type=int)
+        p.add_argument("--reason", default="", required=name == "return")
+        p.add_argument("--expected", help="指定要验收的运行 ID")
+    for cmd, label in (("run", "执行所有就绪的本地检查"), ("demo", "在空项目中重放示例")):
+        p = command(cmd, label)
+        p.add_argument("-j", "--jobs", type=int, default=4)
+        if cmd == "demo":
+            p.add_argument("size", choices=["solo", "pair", "full"])
+            p.add_argument("--plan-only", action="store_true")
+        else:
+            p.add_argument("--model", choices=["codex"], help="显式授权向本机 Codex CLI 提交就绪研判工作包")
+    p = command("serve", "启动本机硬件工作台")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--open", action="store_true")
+    p = command("eda", "透传官方 CLI，示例 eda -- doctor")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    return top
+
+
+def dispatch(a):
+    import os
+    cmd = a.cmd
+    if cmd == "eda":
+        from edgewright_mcp.native import forward
+        args = a.args[1:] if a.args[:1] == ["--"] else a.args
+        raise SystemExit(forward(args or ["--help"]))
+    if cmd == "wish" and a.preview:
+        return {"roles": a.roles or suggest(a.text)}
+    c = Company(getattr(a, "workspace", "."))
+    if cmd == "serve":
+        from .web import serve
+        return serve(c, a.port, a.open)
+    if cmd == "roles":
+        return c.roles()
+    if cmd in ("init", "status"):
+        return c.status()
+    if cmd == "new":
+        return {"id": c.new(a.role, a.name)}
+    if cmd == "specialize":
+        return c.specialize(a.code, a.like, a.title, a.mission)
+    if cmd in ("pause", "resume", "note"):
+        return c.member(a.agent, note=a.text) if cmd == "note" else c.member(a.agent, paused=cmd == "pause")
+    if cmd == "wish":
+        return wish(c, a.text, a.roles)
+    if cmd == "assign":
+        return {"task": c.assign(a.agent, a.action, title=a.title, source=a.source, after=a.after, resource=a.resource)}
+    if cmd == "put":
+        return c.put(a.source, json.loads(Path(a.path).read_text("utf-8-sig")))
+    if cmd == "get":
+        return c.get(a.source)
+    if cmd == "show":
+        return c.show(a.task, a.attempt)
+    if cmd in ("accept", "return", "retry"):
+        return c.decide(a.task, cmd, a.reason, a.expected)
+    if cmd == "claim":
+        return c.claim(task=a.task, lease=a.lease) or {"ready": False}
+    if cmd in ("heartbeat", "complete"):
+        token = a.token or os.environ.get("EW_TOKEN", "")
+        if cmd == "heartbeat":
+            return {"until": c.heartbeat(a.run, token)}
+        return c.complete(a.run, token, Path(a.answer_file).read_text("utf-8-sig"))
+    if cmd == "demo":
+        status = demo(c, a.size)
+        return status if a.plan_only else c.run(a.jobs)
+    return c.run(a.jobs, a.model)
+
+
+def main():
+    a = parser().parse_args()
+    try:
+        result = dispatch(a)
+        if result is None:
+            return 0
+        if getattr(a, "json", False):
+            print(encode(result))
+        elif a.cmd in ("init", "status", "run", "demo"):
+            print(f"{result['name']} · CEO 用户 · {len(result['agents'])} 名工程师 · {len(result['tasks'])} 张工单")
+            for agent in result["agents"]:
+                print(f"  {agent['id']:<18} {agent['name']}" + (" [暂停]" if agent["paused"] else ""))
+            for t in result["tasks"]:
+                print(f"#{t['id']:03d} {t['agent']:<16} {t['state']:<8} {t['verdict'] or '-':<7} "
+                      f"{t['title']}  {t['summary'] or t['waiting'] or ''} {t['decision'] or ''}")
+        elif a.cmd == "roles":
+            for code, r in result.items():
+                print(f"{code:<16} {r['title']} · {', '.join(r['tools'])} · {', '.join(r['skills'])}")
+        else:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        if a.cmd in ("run", "demo") and any(t["state"] == "failed" for t in result["tasks"]):
+            return 1
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error) as exc:
+        print(f"EdgeWright · {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

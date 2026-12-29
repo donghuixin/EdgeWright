@@ -1,0 +1,200 @@
+{
+  "product": {
+    "title": "产品经理",
+    "team": "产品",
+    "aliases": ["需求", "产品工程师"],
+    "skills": ["concept-sketch"],
+    "tools": ["requirements"],
+    "mission": "把愿望整理为带单位、工况和验证方法的需求，保留未确定项。",
+    "check": "逐条核对客户原文，标出假设和待确认的冲突。"
+  },
+  "architect": {
+    "title": "系统架构师",
+    "team": "产品",
+    "aliases": ["架构师", "architecture"],
+    "skills": ["edgewright", "concept-sketch"],
+    "tools": ["budget", "interfaces"],
+    "mission": "核对接口、功耗、无线、模拟链路与装配的联合预算。",
+    "check": "比较基准版本，列出全部超限项及需要的实测。"
+  },
+  "components": {
+    "title": "元器件工程师",
+    "team": "电子",
+    "aliases": ["元器件", "选型", "parts"],
+    "skills": ["schematic-capture", "ew-power-analog"],
+    "tools": ["pinout", "derating"],
+    "mission": "比对手册和图示引脚，审核器件边界、生命周期与替代风险。",
+    "check": "提交器件型号、引脚差异、缺失证据和降额判断。"
+  },
+  "library": {
+    "title": "封装工程师",
+    "team": "电子",
+    "aliases": ["封装", "footprint"],
+    "skills": ["ew-power-analog", "schematic-capture"],
+    "tools": ["footprint", "pinout"],
+    "mission": "核对符号、封装、焊盘及散热窗，追溯尺寸依据。",
+    "check": "核计信号脚与裸焊盘，标明须用数据手册复核的尺寸。"
+  },
+  "schematic": {
+    "title": "原理图工程师",
+    "team": "电子",
+    "aliases": ["原理图", "sch"],
+    "skills": ["schematic-capture", "ew-power-analog"],
+    "tools": ["blueprint", "mating", "interfaces"],
+    "mission": "检查全部功能页、器件分部、引脚与电源域，逐针核对连接。",
+    "check": "区分静态电气检查和原生 ERC，交付问题网络及位号。"
+  },
+  "power": {
+    "title": "电源工程师",
+    "team": "电子",
+    "aliases": ["低功耗", "电源", "低功耗工程师"],
+    "skills": ["ew-power-analog", "sim-verify"],
+    "tools": ["derating", "budget", "transient"],
+    "mission": "从电池到负载复核续航、最坏角、有效电容和压降。",
+    "check": "给出最差工况及余量，不能用典型值代替极限。"
+  },
+  "analog": {
+    "title": "模拟工程师",
+    "team": "电子",
+    "aliases": ["模拟", "模拟电路工程师", "afe"],
+    "skills": ["ew-power-analog", "sim-verify"],
+    "tools": ["filter", "budget", "transient"],
+    "mission": "核算模拟带宽、输入噪声及电源扰动。",
+    "check": "写明仿真方法、频带和未建模项。"
+  },
+  "rf": {
+    "title": "射频工程师",
+    "team": "电子",
+    "aliases": ["射频", "天线工程师"],
+    "skills": ["sim-verify", "mainboard-pcb"],
+    "tools": ["link", "budget"],
+    "mission": "核算发射功率与链路余量，提出天线净空和装壳复测要求。",
+    "check": "列清路径损耗模型和实测边界，不能凭预算断言射频达标。"
+  },
+  "mechanical": {
+    "title": "结构工程师",
+    "team": "机械",
+    "aliases": ["结构", "结构设计", "mechanical engineer", "md"],
+    "skills": ["enclosure-cad", "assembly-check"],
+    "tools": ["envelope", "fit", "alignment"],
+    "mission": "明确板框、开孔、支撑和厚度约束，向布局交接并检查回传位号。",
+    "check": "提供坐标系与包络尺寸，二维检查不能替代 STEP 试装。"
+  },
+  "assembly": {
+    "title": "装配工程师",
+    "team": "机械",
+    "aliases": ["装配", "装配复核"],
+    "skills": ["assembly-check", "enclosure-cad"],
+    "tools": ["alignment", "fit"],
+    "mission": "用稳定的机械锚点配准新版和外壳，检查移动件。",
+    "check": "输出配准残差、受影响接口和需要复核的配合面。"
+  },
+  "layout": {
+    "title": "PCB 布局工程师",
+    "team": "PCB",
+    "aliases": ["layout工程师", "layout engineer", "布局", "布局工程师", "pcb布局工程师", "pcb"],
+    "skills": ["mainboard-pcb", "ew-power-analog", "ew-highspeed"],
+    "tools": ["place", "fit", "corridor"],
+    "mission": "按机械包络规划连接器、主器件与阻容，逐个核对所有位号。",
+    "check": "列出未落位、越界、冲突、锁定件变化，输出可核查的坐标。"
+  },
+  "routing": {
+    "title": "PCB 布线工程师",
+    "team": "PCB",
+    "aliases": ["布线", "布线工程师", "route", "pcb布线工程师"],
+    "skills": ["mainboard-pcb", "ew-highspeed"],
+    "tools": ["route", "corridor"],
+    "mission": "按叠层与端点顺序规划扇出、差分、等长和回流。",
+    "check": "列明过孔预算和参考面，标注尚未完成的全网布通检查。"
+  },
+  "flex": {
+    "title": "柔性板工程师",
+    "team": "PCB",
+    "aliases": ["柔性板", "fpc", "fpc工程师"],
+    "skills": ["flex-pcb", "schematic-capture", "assembly-check"],
+    "tools": ["mating", "corridor"],
+    "mission": "检查跨板配针、柔性板窄颈、弯折和补强。",
+    "check": "电源信号逐针对照，核查弯折与装配路径。"
+  },
+  "simulation": {
+    "title": "仿真工程师",
+    "team": "验证",
+    "aliases": ["仿真", "sim"],
+    "skills": ["sim-verify", "ew-power-analog"],
+    "tools": ["transient", "filter", "budget"],
+    "mission": "检查激励、边界条件与求解方式，输出可再现的数值。",
+    "check": "区分近似、求解器计算和实物测量。"
+  },
+  "embedded": {
+    "title": "嵌入式工程师",
+    "team": "固件",
+    "aliases": ["嵌入式", "单片机", "mcu"],
+    "skills": ["ew-embedded", "schematic-capture"],
+    "tools": ["pinmux", "firmware"],
+    "mission": "在原理图阶段核对 MCU 外设、调试口与引脚资源。",
+    "check": "记录所用 MCU、引脚和交叉数，检查引脚冲突。"
+  },
+  "firmware": {
+    "title": "固件工程师",
+    "team": "固件",
+    "aliases": ["固件", "bsp", "软件工程师"],
+    "skills": ["ew-embedded", "sim-verify"],
+    "tools": ["firmware", "pinmux"],
+    "mission": "根据已分配的引脚生成板级头文件、设备树和自检模板。",
+    "check": "核对输出与上游引脚对应关系，区分生成、编译与实板测试。"
+  },
+  "sourcing": {
+    "title": "采购工程师",
+    "team": "供应链",
+    "aliases": ["采购", "bom", "供应链", "采购经理"],
+    "skills": ["ew-embedded", "schematic-capture"],
+    "tools": ["bom"],
+    "mission": "核对 BOM、物料归并和 CPL 风险，明确缺失的库存与报价依据。",
+    "check": "给出待核物料清单和贴装方向，不能代表用户下单。"
+  },
+  "manufacturing": {
+    "title": "制造工程师",
+    "team": "供应链",
+    "aliases": ["制造", "dfm", "npi", "生产工程师"],
+    "skills": ["ew-highspeed", "ew-embedded"],
+    "tools": ["dfm", "bom"],
+    "mission": "预检工艺档位、过孔焊环、参考面和制造文件。",
+    "check": "列出阻断项与附加工艺，原生签核独立进行。"
+  },
+  "test": {
+    "title": "测试工程师",
+    "team": "验证",
+    "aliases": ["测试", "qa", "验证工程师"],
+    "skills": ["sim-verify", "assembly-check"],
+    "tools": ["testplan", "alignment", "mating"],
+    "mission": "对照需求与各项超限，制定实物及回归测试计划。",
+    "check": "每项测试都要有条件、判据、失败处理和待测标记。"
+  },
+  "review": {
+    "title": "独立评审工程师",
+    "team": "验证",
+    "aliases": ["评审", "审核", "审查", "reviewer"],
+    "skills": ["edgewright", "sim-verify"],
+    "tools": ["audit"],
+    "mission": "独立核对交付证据、超限与缺项，只给出建议。",
+    "check": "不能审核自己的交付，不能代替用户接受或批准量产。"
+  },
+  "record": {
+    "title": "录屏工程师",
+    "team": "内容",
+    "aliases": ["录屏", "videorecord"],
+    "skills": ["videorecord"],
+    "tools": ["shotlist"],
+    "mission": "基于实际事件和报告编排录制清单，保留来源与时间。",
+    "check": "核对真实操作与演绎边界，不编造实录。"
+  },
+  "cut": {
+    "title": "剪辑工程师",
+    "team": "内容",
+    "aliases": ["剪辑", "videocut", "视频工程师"],
+    "skills": ["circuit-video-studio", "videorecord"],
+    "tools": ["timeline"],
+    "mission": "从已核实片段编排叙事、字幕和章节。",
+    "check": "按原理图、布局、布线、验证顺序，缺素材时交付剪辑计划。"
+  }
+}

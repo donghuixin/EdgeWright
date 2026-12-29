@@ -7,7 +7,10 @@ import sys
 import time
 from pathlib import Path
 
-from budgets import compute
+if __package__:
+    from .budgets import compute
+else:
+    from budgets import compute
 
 
 DOMAINS = ("power", "link", "analog", "mechanical")
