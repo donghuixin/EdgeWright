@@ -1,0 +1,57 @@
+EdgeWright | offline review | synthetic data
+Source: e0719dc3be3bba98e3965544b7091ec33966d07b
+Python 3.11.18
+
+[00:06] python scripts/verify_examples.py budget
+v1  exit 0   8 checks passed
+v2  exit 1   5 inputs changed, 6 regressions
+link.margin                13.26 ->  17.26 dB
+power.life                 163.2 ->  113.7 h
+mechanical.USB_y.opening    0.35 ->  -0.05 mm
+budget PASS
+[exit 0]
+
+[00:21] python skills/schematic-capture/scripts/check_mating.py example/mating.json
+flex.3: expected SCL, got SDA
+flex.2: expected SDA, got SCL
+[exit 1]
+
+[00:31] python scripts/verify_examples.py mating
+Original  exit 1
+flex.3: expected SCL, got SDA
+flex.2: expected SDA, got SCL
+Swap flex.2 / flex.3 in temp copy  exit 0
+Matched 4 contact pairs.
+mating PASS
+[exit 0]
+
+[00:43] python scripts/verify_examples.py lceda
+LCEDA offline  U1.tx_dbm = 0   13.26 dB   exit 0
+Lower power    U1.tx_dbm = -8   5.26 dB   exit 1
+Missing field  exit 2   U1: lost EDA field for radio.tx_dbm
+State file unchanged (byte comparison)
+Restore field  U1.tx_dbm = 0   13.26 dB   exit 0
+lceda PASS
+[exit 0]
+
+[01:00 / summary] python scripts/verify_examples.py all
+v1  exit 0   8 checks passed
+v2  exit 1   5 inputs changed, 6 regressions
+link.margin                13.26 ->  17.26 dB
+power.life                 163.2 ->  113.7 h
+mechanical.USB_y.opening    0.35 ->  -0.05 mm
+budget PASS
+Original  exit 1
+flex.3: expected SCL, got SDA
+flex.2: expected SDA, got SCL
+Swap flex.2 / flex.3 in temp copy  exit 0
+Matched 4 contact pairs.
+mating PASS
+LCEDA offline  U1.tx_dbm = 0   13.26 dB   exit 0
+Lower power    U1.tx_dbm = -8   5.26 dB   exit 1
+Missing field  exit 2   U1: lost EDA field for radio.tx_dbm
+State file unchanged (byte comparison)
+Restore field  U1.tx_dbm = 0   13.26 dB   exit 0
+lceda PASS
+All 3 examples passed.
+[exit 0]

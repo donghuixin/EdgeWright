@@ -23,6 +23,37 @@
   <a href="#star-history">Star History</a>
 </p>
 
+## 参赛演示 · BLE 记录器改版复核
+
+**#嘉立创EDA AI生态热身赛**
+
+把发射功率提高 4 dB，链路余量增加了，电池还能撑满 120 小时吗？[观看 72 秒操作实录](https://github.com/donghuixin/EdgeWright/releases/tag/demo-v1) · [目标验收表与逐项命令](docs/acceptance.md) · [本次运行记录](docs/demo-session.txt)
+
+<details>
+<summary>在本页观看完整静音回放，或下载 1080p 视频</summary>
+
+![BLE 记录器预算、配针和嘉立创 EDA 快照复核](docs/media/EdgeWright-demo.gif)
+
+[下载 1080p MP4](https://github.com/donghuixin/EdgeWright/releases/download/demo-v1/EdgeWright-demo-1080p.mp4) · [视频简介与章节](docs/demo.md)
+
+</details>
+
+安装 Git 和 Python 3.9+ 后，在终端执行以下命令。三个案例只用标准库，下载后可离线运行。系统若使用 `python3`，请替换最后一行的 `python`。
+
+```sh
+git clone https://github.com/donghuixin/EdgeWright.git
+cd EdgeWright
+python scripts/verify_examples.py all
+```
+
+| 单独运行 | 预期结果 |
+|---|---|
+| `python scripts/verify_examples.py budget` | 基准 8 项通过，改版检出 6 项超限，续航从 163.2 h 降至 113.7 h。 |
+| `python scripts/verify_examples.py mating` | 找到柔性板上接反的 SCL、SDA，在临时副本修正后 4 对触点全部匹配。 |
+| `python scripts/verify_examples.py lceda` | 嘉立创 EDA 合成快照缺少发射功率时拒绝更新，原状态不变，补回字段后复核通过。 |
+
+三个案例会主动引入故障。验收脚本核对诊断、数值与恢复结果，全部符合预期时输出 `All 3 examples passed.` 并返回 `0`。视频展示的是合成输入上的真实命令执行，未连接在线编辑器，预算结果仍需实测。
+
 ## 连接器移动 2.6 mm，外壳还能装上吗？
 
 一台可穿戴研究设备里，传感器柔性板从主板背面绕过底边，伸入前腔。主板改到 v33 后，板对板连接器 CN1 向板边移动了约 **2.6 mm**。把柔性板跟着平移，末端就会伸出底壳。USB 也上移了约 **1.6 mm**，开孔需要重新核对。
