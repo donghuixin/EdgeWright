@@ -1,4 +1,5 @@
 """Optional end-to-end workbench test. Use a local Chromium binary and Python Playwright."""
+
 import argparse
 from pathlib import Path
 import sys
@@ -25,7 +26,10 @@ def verify(browser, workspace, output, inspect_only=False):
             page.set_default_timeout(6500)
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
-            page.on("console", lambda m: print("browser", m.text[:200]) if m.type in ("error", "warning") else None)
+            page.on(
+                "console",
+                lambda m: print("browser", m.text[:200]) if m.type in ("error", "warning") else None,
+            )
             page.goto(f"http://127.0.0.1:{server.server_port}/#{server.bench.token}")
 
             def capture(file):
@@ -46,6 +50,13 @@ def verify(browser, workspace, output, inspect_only=False):
             page.wait_for_timeout(400)
             capture("board")
             page.locator("#legend span").wait_for()
+            click("flow")
+            page.locator(".node").first.wait_for()
+            capture("flow")
+            click("source", prefix="#tabs ")
+            click("plan", prefix="#topline ")
+            page.locator(".proposed").wait_for()
+            click("close")
             click("zoom", "1.25")
             page.get_by_text("125%", exact=True).wait_for()
             click("fit")
@@ -58,7 +69,12 @@ def verify(browser, workspace, output, inspect_only=False):
             click("layer", prefix="#layerRows ")
             click("layer", prefix="#layerRows ")
             click("close")
-            if page.locator('#tabs [data-v="page"]').count():
+            if page.locator('#tabs [data-op="archive"]').count():
+                click("archive", prefix="#tabs ")
+                page.locator('[data-op="cached"]').nth(1).click()
+                page.get_by_text("SCH", exact=True).wait_for()
+                capture("schematic")
+            elif page.locator('#tabs [data-v="page"]').count():
                 click("source", "page", "#tabs ")
                 page.get_by_text("SCH", exact=True).wait_for()
                 capture("schematic")
@@ -93,24 +109,24 @@ def verify(browser, workspace, output, inspect_only=False):
                 capture("new")
                 click("demo", "pair")
                 page.locator("#legend span").wait_for()
-                click("task", "3")
+                click("task", "3", "#tableWrap ")
                 click("accept", "3")
                 page.get_by_text("已接收", exact=True).wait_for()
-                click("task", "2")
+                click("task", "2", "#tableWrap ")
                 click("return", "2")
                 page.locator('[name="reason"]').fill("复核板框")
                 submit()
                 click("run")
                 page.locator("#legend span").wait_for()
                 click("wish")
-                page.locator('#wishText').fill("蓝牙传感器 PCB 布局，42×28 mm")
+                page.locator("#wishText").fill("蓝牙传感器 PCB 布局，42×28 mm")
                 click("suggest")
                 page.locator('[name="rolelist"][value="rf"]:checked').wait_for()
                 submit()
                 page.set_viewport_size({"width": 1366, "height": 768})
                 click("assign", prefix="#topline ")
-                page.locator('#assignee').select_option("layout")
-                page.locator('#action').select_option("place")
+                page.locator("#assignee").select_option("layout")
+                page.locator("#action").select_option("place")
                 submit()
                 click("run")
                 page.locator("body:not(.busy)").wait_for()
@@ -131,6 +147,6 @@ if __name__ == "__main__":
         args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.browser, headless=True)
-        verify(browser, args.inspect or Path(tmp)/"Sensor-01", args.output, bool(args.inspect))
+        verify(browser, args.inspect or Path(tmp) / "Sensor-01", args.output, bool(args.inspect))
         browser.close()
     print("Workbench UI verified")

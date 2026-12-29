@@ -1,4 +1,5 @@
 """Native JLCEDA Pro CLI adapter. Opaque forwarding is confined to the user's own terminal."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +14,13 @@ import sys
 import tempfile
 
 from .lceda_bridge import StdioLcedaBackend, build_invoke_code, find_lceda_executable
-from .transaction import apply_pcb_transaction, apply_schematic_transaction, capture_snapshot, run_native_signoff, undo_last_pcb_transaction
+from .transaction import (
+    apply_pcb_transaction,
+    apply_schematic_transaction,
+    capture_snapshot,
+    run_native_signoff,
+    undo_last_pcb_transaction,
+)
 
 
 def executable_path(explicit=None):
@@ -45,6 +52,7 @@ def decode(raw, status=0):
 
 class CliLcedaBackend:
     """Same backend interface as Studio. No fallback to a different user session."""
+
     native = True
 
     def __init__(self, executable=None, timeout_s=90):
@@ -53,8 +61,13 @@ class CliLcedaBackend:
 
     def _request(self, args, source=None):
         try:
-            p = subprocess.run([self.executable, *args], input=source.encode() if source is not None else None,
-                               capture_output=True, timeout=self.timeout_s+10, shell=False)
+            p = subprocess.run(
+                [self.executable, *args],
+                input=source.encode() if source is not None else None,
+                capture_output=True,
+                timeout=self.timeout_s + 10,
+                shell=False,
+            )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("EDA CLI 超时，编辑器可能仍在执行。请先回读现场，禁止自动重发") from exc
         return decode(p.stdout, p.returncode)
@@ -73,9 +86,13 @@ class CliLcedaBackend:
 
     async def probe(self):
         doctor = await self.request("doctor")
-        return {"doctor": doctor, "sessions": [
-            {k: s.get(k) for k in ("sessionId", "title", "mode", "headless", "origin")}
-            for s in await self.active()]}
+        return {
+            "doctor": doctor,
+            "sessions": [
+                {k: s.get(k) for k in ("sessionId", "title", "mode", "headless", "origin")}
+                for s in await self.active()
+            ],
+        }
 
     async def inspect(self, area, query=""):
         if area not in ("api", "format"):
@@ -91,12 +108,29 @@ class CliLcedaBackend:
             raise ValueError("原生连通性须通过导线与网络标识建立，不能用 pin_net_updates 模拟")
         if script_name == "export_fab.js" and (args or {}).get("exportFiles"):
             raise ValueError("本入口只运行 ERC/DRC。如需制造文件，请用原生 CLI 显式选择格式与导出位置")
-        if script_name not in ("snapshot_full.js", "pcb_apply.js", "schematic_apply.js", "export_fab.js",
-                               "library_build.js", "documents.js", "select.js", "save.js", "preview.js"):
+        if script_name not in (
+            "snapshot_full.js",
+            "pcb_apply.js",
+            "schematic_apply.js",
+            "export_fab.js",
+            "library_build.js",
+            "documents.js",
+            "select.js",
+            "save.js",
+            "preview.js",
+        ):
             raise ValueError("仅允许注册的工程脚本")
         source = build_invoke_code(script_name, args)
-        result = await self.request("invoke", "--session", str(session_id), "--timeout",
-                                    str(int(1000*self.timeout_s)), "--code-file", "-", source=source)
+        result = await self.request(
+            "invoke",
+            "--session",
+            str(session_id),
+            "--timeout",
+            str(int(1000 * self.timeout_s)),
+            "--code-file",
+            "-",
+            source=source,
+        )
         if not isinstance(result, dict) or result.get("ok") is False:
             raise RuntimeError("工程脚本未返回有效结果 · " + str(result)[:300])
         return result
@@ -121,10 +155,12 @@ def exclusive(name):
         try:
             if os.name == "nt":
                 import msvcrt
+
                 file.seek(0)
                 msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise RuntimeError("该会话或项目正由其他操作占用，请稍后刷新") from exc
@@ -133,6 +169,7 @@ def exclusive(name):
 
 async def operate(cli, workdir, action, session, *, expected="", patch=None, document="", project=""):
     from .config import load_config
+
     if not session:
         raise ValueError("请显式选择 EDA 会话")
     with exclusive("session:" + str(session)), exclusive("project:" + str(Path(workdir).resolve())):
@@ -162,4 +199,6 @@ async def operate(cli, workdir, action, session, *, expected="", patch=None, doc
             raise ValueError("快照已变化，请先重新读取")
         if action == "undo":
             return await undo_last_pcb_transaction(cli, workdir, session_id=session)
-        return await cli.run_script("save.js", {"project": snap["project"], "document": snap["document"]}, session)
+        return await cli.run_script(
+            "save.js", {"project": snap["project"], "document": snap["document"]}, session
+        )

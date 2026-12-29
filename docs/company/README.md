@@ -1,0 +1,134 @@
+# EdgeWright 硬件一人公司
+
+你是唯一的总经理和 CEO。按项目招聘、派发工单、验收、退回。软件记录输入、前置交付、操作、版本和负责人。每名工程师有独立身份、岗位、默认 Skill、工作记忆与限时执行凭据。项目之间采用独立数据库。原有单项工具、技能目录和 MCP Studio 继续保留。
+
+## 三分钟上手
+
+从仓库根目录运行，需要 Python 3.11+。Windows 也可双击 `EdgeWright.cmd`。启动后使用终端显示的本机链接，按 Ctrl+C 停止。请勿分享带有访问凭据的链接。默认不会启动模型、写入 EDA 或联网采购。
+
+```bash
+python -m edgewright demo pair -w ./lab-pair
+python -m edgewright serve --open -w ./lab-pair
+```
+
+| 示例 | 规模 | 重点 |
+|---|---|---|
+| `demo solo -w ./lab-one` | 1 人，1 张工单 | 用 42 × 28 mm 蓝图计算 9 个器件的双层板正面布局 |
+| `demo pair -w ./lab-pair` | 2 人，3 张工单 | 结构给板框，Layout 拟布局，结构回查位号、包围盒和禁布区 |
+| `demo full -w ./lab-full` | 22 人，24 张工单 | 并行检查、生成固件文件、汇合、独立复核和视频制作计划 |
+
+示例命令仅接受空项目，已有示例可直接 serve。全阵容使用多组彼此独立的合成算例，包含故意设置的边界问题。6 份直接阻断加上 1 份独立审查阻断，合计 7 张。演示中不冒充实际样机、真实库存或量产放行。界面上的「通过」仅针对工单范围。布局的器件外形为估计占位，虚线表示网络关系。原生快照使用实际采集的几何。
+
+![样例工作台](workbench.png)
+
+## 自己建组
+
+```bash
+python -m edgewright roles
+python -m edgewright new 结构工程师 --name 结构甲 -w ./watch
+python -m edgewright new layout -w ./watch
+python -m edgewright new layout --name 布局乙 -w ./watch
+python -m edgewright specialize thermal --like mechanical --title 热设计工程师 --mission 复核热源与外壳间距 -w ./watch
+python -m edgewright new thermal -w ./watch
+python -m edgewright note mechanical "J1 必须贴左边，先检查支撑柱" -w ./watch
+python -m edgewright pause layout-2 -w ./watch
+python -m edgewright resume layout-2 -w ./watch
+```
+
+同岗多人拥有不同 ID。暂停阻止新的领取，在途工单仍保留。自定义岗位继承既有工具、技能和验收要求。岗位数与并行度分开。岗位和技能映射见 [roles.json](../../edgewright/roles.json)。每次派发都从受信任仓库读取相应的 SKILL.md，并在工作包中固定正文、路径和摘要。
+
+| 方向 | 岗位 | 交付 |
+|---|---|---|
+| 产品 | 产品经理、系统架构师 | 需求量值、缺项、跨域预算和变更 |
+| 电气 | 元器件、封装、原理图、电源、模拟、射频 | 引脚比对、焊盘、连通、降额、滤波、链路 |
+| 机械 | 结构、装配 | 板框、禁布区、二维干涉与三维锚点残差 |
+| 电路板 | PCB 布局、PCB 布线、柔性板 | 摆件、走线组、通道与跨板配合 |
+| 验证与软件 | 仿真、嵌入式、固件 | 负载阶跃、引脚分配、固件源文件 |
+| 供应与质量 | 采购、制造、测试、独立评审 | 物料与旋转检查、DFM、验证矩阵、阻断清单 |
+| 内容 | 录屏、剪辑 | 基于交付的镜头清单与帧时间线，真实录制和渲染继续使用对应 Skill |
+
+## 两种起点
+
+只有一个想法时，先用 `wish`。按关键词推荐岗位，可以手选。系统保留提问原文，生成一份独立输入。产品经理提取量值，其他岗位等待宿主或已授权的模型完成研判。缺少实测、板框或器件数据时，系统不会塞入示例。
+
+```bash
+python -m edgewright wish "做一块 42×28 mm 蓝牙传感板，需要外壳、原理图和 PCB 布局" --preview -w ./watch
+python -m edgewright wish "给我的传感板做结构和布局" --roles product mechanical layout -w ./watch
+python -m edgewright run -w ./watch
+python -m edgewright status -w ./watch
+```
+
+已经有工程数据时，在 UI 导入 JSON，或运行以下命令。先查看排程，再选择要创建的检查。相同排程会沿用现有工单。按输入变化自动重排受影响的工单，保留原版证据。
+
+```bash
+python -m edgewright put board example/module-power-analog.json -w ./sensor
+python -m edgewright plan -w ./sensor
+python -m edgewright plan --apply -w ./sensor
+python -m edgewright run --jobs 4 -w ./sensor
+python -m edgewright show 3 -w ./sensor
+```
+
+手动指定工单时，使用成员 ID。下例从空目录开始。
+
+```bash
+python -m edgewright new 结构 -w ./manual
+python -m edgewright new layout -w ./manual
+python -m edgewright put board example/module-power-analog.json -w ./manual
+python -m edgewright assign mechanical envelope -w ./manual
+python -m edgewright assign layout place --after 1 --resource pcb -w ./manual
+python -m edgewright assign mechanical fit --after 2 -w ./manual
+python -m edgewright run -w ./manual
+python -m edgewright return 2 --reason "复核连接器与右上禁布区" -w ./manual
+python -m edgewright run -w ./manual
+python -m edgewright show 2 --attempt 1 -w ./manual
+```
+
+退回意见会进入新的工作包。确定性计算只在设计数据修订后产生不同的工程结果。用户可用 `accept 3` 接收本次交付，遇到阻断或损坏的证据会被拒绝。执行异常修复后使用 `retry ID`。`run` 遇执行失败返回 1，参数错误返回 2。工单执行完成仍须审阅 `verdict`。产线自动化不能只看程序退出码。
+
+## 数据契约
+
+| 输入标识 | 内容 | 最小示例 |
+|---|---|---|
+| board | board_width_mm、board_height_mm、blueprint，可加 keepouts_mm 矩形数组 | [电源板](../../example/module-power-analog.json) |
+| design | 单个设计，或含 design、baseline 的对象 | [系统预算](../../example/design-v2.json) |
+| pins、package、mlcc、step、filter | 引脚表与型号、封装参数、电容、瞬态或滤波参数 | [分拆函数 samples](../../edgewright/planning.py) |
+| mcu、smt | MCU 与 signals、board_id，或 bom_rows、cpl_rows | [嵌入式](../../example/module-embedded.json) |
+| bus、fab | 通道和线组，或 board 与 layers | [高速](../../example/module-highspeed.json) |
+| assembly、mating | pairs、anchors、tolerance_mm，或两端网络与对插表 | [锚点](../../example/assembly-pairs.json) · [对插](../../example/mating.json) |
+| page、pcb、eda-index | 原生会话快照与全工程文档索引 | [嘉立创 CLI 操作](lceda.md) |
+
+全阵容演示可通过 `python -m edgewright get mlcc -w ./lab-full` 获取独立输入样本。自定义输入名使用 `assign ... --input my-key`。每个工单至多绑定一份直接输入，其他信息可用 `--after` 汇合多份交付。
+
+## 原生 EDA 归档
+
+在自己的离线项目副本上用官方 CLI 打开一个 headless 会话，然后运行以下命令。归档会依次激活文档，并尽力恢复起始页，不保存画布。UI 通过「文档归档」切换离线页。检查 `errors` 和每页 `preview_error`。仅用于可读工程快照，不能代替原始工程备份。
+
+```bash
+python -m edgewright archive --session SESSION_ID -w ./real-board
+python -m edgewright plan --apply -w ./real-board
+python -m edgewright run -w ./real-board
+python -m edgewright serve --open -w ./real-board
+```
+
+## 模型和宿主
+
+- **宿主领取**。MCP 通过 `ew_company` 执行 status、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 领取一张就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。
+- **按需调用 Codex**。本机需有已登录且支持所用参数的原生 Codex CLI。`run --model codex --max-turns 1` 额外允许调用一次模型，或 `serve --enable-codex --open` 后在指定工单里逐次授权。会把对应工作包发给模型服务并消耗额度，先检查内容能否离开本机。独立临时目录、只读沙箱、关闭子代理，模型返回始终进入待复核。运行失败后查看工单再决定是否重试。
+- **结构化交接**。可提交 `{"advice":"依据与缺项","proposal":{"source":"board","value":{...}}}`。只有用户在 UI 检查差异、选择采用，或执行 `adopt ID --expected RUN_ID --previous 当前输入摘要`，才更新输入。出现旧版本冲突时重新读取。采用提案不会写 EDA、购买物料或触发发布。
+
+## 存储与复现
+
+所有状态保存在工作区 `.edgewright/company/`。备份时停服并复制整个目录。`team.sqlite` 保存人员、笔记、输入、任务、事件和运行记录。`runs/<id>/packet.json`、`result.json` 和源文件为版本化交接。`previews` 保存原生图页，`projects` 存放工作台新建的独立项目。包含私有设计数据，默认被 Git 忽略。仅在信任的本地目录使用，文件摘要防止意外漂移，不能对抗控制本机和数据库的人员。
+
+调度用 SQLite 事务和唯一索引防止多人抢同一任务或共享资源。仅接受既有前置任务，因此依赖不会成环。上游执行失败会阻塞下游。工程检查报错仍可作为证据流向测试、审查。工具和工单的互斥不能阻止第三方直接编辑源文件。使用前请保留可恢复工程副本。
+
+```bash
+python -m unittest discover -s tests -q
+python scripts/verify_examples.py all
+python scripts/verify_modules.py all
+# 可选，需要 mcp>=1.28,<2 或 Playwright 与本地 Chromium
+python scripts/verify_company_mcp.py
+python scripts/verify_workbench.py --browser PATH_TO_CHROME --output ./checks
+```
+
+[Orca 的组织方式与本项目取舍](orca.md) · [开发计划](plan.md) · [原生 CLI 测试与边界](lceda.md)

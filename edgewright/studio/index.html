@@ -1,45 +1,55 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EdgeWright · 硬件设计工作台</title>
-<link rel="icon" href="/mark.svg">
-<link rel="stylesheet" href="/studio.css">
-</head>
-<body>
-<header>
-  <div class="brand"><img src="/mark.svg" width="31" height="31" alt="">EdgeWright</div>
-  <button id="project" data-op="projects" aria-label="切换项目"></button>
-  <nav id="nav"></nav>
-  <div class="spacer"></div>
-  <button class="subtle" data-op="help" title="快捷键与帮助" aria-label="帮助"><i data-ico="help"></i></button>
-  <div class="owner"><span>我</span><b>CEO</b></div>
-</header>
-<div id="topline"></div>
-<main id="workspace">
-  <aside class="left"><div id="tree"></div><div id="members"></div></aside>
-  <div id="stage">
-    <div id="design">
-      <div id="tabs"></div>
-      <div id="tools"></div>
-      <div id="viewport">
-        <canvas id="board" aria-label="设计画布，可拖动和滚动缩放" tabindex="0"></canvas>
-        <div id="legend"></div>
-        <div id="coordinates"></div>
-        <div id="scale"></div>
-        <div id="empty"></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>EdgeWright · 硬件设计工作台</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/studio.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/mark.svg" width="31" height="31" alt="" />EdgeWright</div>
+      <button id="project" data-op="projects" aria-label="切换项目"></button>
+      <nav id="nav"></nav>
+      <div class="spacer"></div>
+      <button class="subtle" data-op="help" title="快捷键与帮助" aria-label="帮助"><i data-ico="help"></i></button>
+      <div class="owner"><span>我</span><b>CEO</b></div>
+    </header>
+    <div id="topline"></div>
+    <main id="workspace">
+      <aside class="left">
+        <div id="tree"></div>
+        <div id="members"></div>
+      </aside>
+      <div id="stage">
+        <div id="design">
+          <div id="tabs"></div>
+          <div id="tools"></div>
+          <div id="viewport">
+            <div id="flow" hidden></div>
+            <canvas id="board" aria-label="设计画布，可拖动和滚动缩放" tabindex="0"></canvas>
+            <div id="legend"></div>
+            <div id="coordinates"></div>
+            <div id="scale"></div>
+            <div id="empty"></div>
+          </div>
+        </div>
+        <div
+          class="split"
+          title="拖动调整工单区高度"
+          role="separator"
+          aria-orientation="horizontal"
+          tabindex="0"
+        ></div>
+        <section id="console"></section>
       </div>
-    </div>
-    <div class="split" title="拖动调整工单区高度" role="separator" aria-orientation="horizontal" tabindex="0"></div>
-    <section id="console"></section>
-  </div>
-  <aside class="right" id="inspector"></aside>
-</main>
-<div id="other" hidden></div>
-<footer id="status"></footer>
-<dialog id="modal"></dialog>
-<div id="notice" role="status" aria-live="polite"></div>
-<script type="module" src="/app.js"></script>
-</body>
+      <aside class="right" id="inspector"></aside>
+    </main>
+    <div id="other" hidden></div>
+    <footer id="status"></footer>
+    <dialog id="modal"></dialog>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
 </html>

@@ -1,4 +1,5 @@
 """Project-scoped team, task DAG, leases and evidence. Only SQLite coordinates workers."""
+
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
@@ -44,8 +45,10 @@ def one(db, sql, *args):
 
 
 def event(db, kind, note, task=None, agent=None):
-    db.execute("INSERT INTO events(at,kind,note,task,agent) VALUES (?,?,?,?,?)",
-               (time.time(), kind, note, task, agent))
+    db.execute(
+        "INSERT INTO events(at,kind,note,task,agent) VALUES (?,?,?,?,?)",
+        (time.time(), kind, note, task, agent),
+    )
 
 
 def catalog(db):
@@ -99,8 +102,11 @@ def invalidate(db, ids, reason):
         ids.add(i)
         if t["state"] == "running":
             raise ValueError(f"#{i} 仍在执行，请等待完成")
-        db.execute("""UPDATE tasks SET state='queued',run=NULL,verdict=NULL,summary=NULL,
-                   sha256=NULL,decision=NULL WHERE id=?""", (i,))
+        db.execute(
+            """UPDATE tasks SET state='queued',run=NULL,verdict=NULL,summary=NULL,
+                   sha256=NULL,decision=NULL WHERE id=?""",
+            (i,),
+        )
         event(db, "requeued", reason, i, t["agent"])
     return sorted(ids)
 
@@ -203,7 +209,9 @@ class Company:
         if old and old["sha256"] == sha:
             return {"revision": old["revision"], "invalidated": []}
         version = old["revision"] + 1 if old else 1
-        affected = invalidate(db, {t["id"] for t in tasks(db).values() if t["source"] == source}, f"{source} v{version}")
+        affected = invalidate(
+            db, {t["id"] for t in tasks(db).values() if t["source"] == source}, f"{source} v{version}"
+        )
         db.execute("INSERT OR REPLACE INTO inputs VALUES(?,?,?,?)", (source, encode(value), sha, version))
         event(db, "input", f"{source} v{version} · {sha[:10]}")
         return {"revision": version, "invalidated": affected}
@@ -236,9 +244,18 @@ class Company:
         if not source and action != "consult" and not after:
             raise ValueError("需要指定前置工单")
         title = clean(title or default, 2000)
-        i = db.execute("""INSERT INTO tasks(agent,action,title,source,deps,resource)
-                       VALUES (?,?,?,?,?,?)""", (agent, action, title, source, encode(sorted(set(after))),
-                                                resource or ("pcb" if action in ("place", "route") else ""))).lastrowid
+        i = db.execute(
+            """INSERT INTO tasks(agent,action,title,source,deps,resource)
+                       VALUES (?,?,?,?,?,?)""",
+            (
+                agent,
+                action,
+                title,
+                source,
+                encode(sorted(set(after))),
+                resource or ("pcb" if action in ("place", "route") else ""),
+            ),
+        ).lastrowid
         event(db, "assign", title, i, agent)
         return i
 
@@ -254,10 +271,18 @@ class Company:
             sources = {s["id"]: s for s in rows(db, "SELECT id,sha256,revision FROM inputs")}
             for t in graph.values():
                 t["waiting"] = blocked(t, graph, agents, sources)
-            return dict(name=self.workspace.name, owner="用户", version=__version__, roles=catalog(db),
-                        actions=ACTIONS, agents=list(agents.values()), tasks=list(graph.values()),
-                        inputs=sources, meta=dict(db.execute("SELECT * FROM meta")),
-                        events=rows(db, "SELECT * FROM events ORDER BY id DESC LIMIT 120"))
+            return dict(
+                name=self.workspace.name,
+                owner="用户",
+                version=__version__,
+                roles=catalog(db),
+                actions=ACTIONS,
+                agents=list(agents.values()),
+                tasks=list(graph.values()),
+                inputs=sources,
+                meta=dict(db.execute("SELECT * FROM meta")),
+                events=rows(db, "SELECT * FROM events ORDER BY id DESC LIMIT 120"),
+            )
 
     def _evidence(self, db, t):
         r = one(db, "SELECT * FROM runs WHERE id=?", t["run"])
@@ -269,19 +294,38 @@ class Company:
         for rel, sha in result.get("files", {}).items():
             if hashlib.sha256((folder / rel).read_bytes()).hexdigest() != sha:
                 raise ValueError(f"交付文件校验失败 {rel}")
-        return dict(id=t["id"], agent=t["agent"], title=t["title"], action=t["action"],
-                    check=packet["role"]["check"], sha256=t["sha256"], run=t["run"], result=result)
+        return dict(
+            id=t["id"],
+            agent=t["agent"],
+            title=t["title"],
+            action=t["action"],
+            check=packet["role"]["check"],
+            sha256=t["sha256"],
+            run=t["run"],
+            result=result,
+        )
 
     def show(self, task, attempt=None):
         with self.db() as db:
             t = tasks(db)[task]
-            history = rows(db, """SELECT id,attempt,worker,packet_sha,result_sha,error,started,ended
-                                 FROM runs WHERE task=? ORDER BY attempt""", (task,))
+            history = rows(
+                db,
+                """SELECT id,attempt,worker,packet_sha,result_sha,error,started,ended
+                                 FROM runs WHERE task=? ORDER BY attempt""",
+                (task,),
+            )
             if attempt is not None:
                 r = one(db, "SELECT * FROM runs WHERE task=? AND attempt=?", task, attempt)
-                t = dict(t, run=r["id"], sha256=r["result_sha"], attempt=attempt, decision=None,
-                         state="done" if r["result_sha"] else "failed" if r["ended"] else "running",
-                         summary=r["error"], verdict=None)
+                t = dict(
+                    t,
+                    run=r["id"],
+                    sha256=r["result_sha"],
+                    attempt=attempt,
+                    decision=None,
+                    state="done" if r["result_sha"] else "failed" if r["ended"] else "running",
+                    summary=r["error"],
+                    verdict=None,
+                )
             evidence = self._evidence(db, t) if t["state"] == "done" else None
             if evidence:
                 t.update({k: evidence["result"][k] for k in ("verdict", "summary")})
@@ -340,10 +384,18 @@ class Company:
                 try:
                     src = sources.get(t["source"])
                     inputs = {src["id"]: json.loads(src["body"])} if src else {}
-                    packet = dict(version=__version__, run=run, agent=agent, role=spec,
-                                  task={k: t[k] for k in ("id", "action", "title", "feedback", "resource")},
-                                  attempt=attempt, inputs=inputs, input_revision=src["revision"] if src else None,
-                                  skills=skills_for(spec), upstream=[self._evidence(db, graph[p]) for p in t["deps"]])
+                    packet = dict(
+                        version=__version__,
+                        run=run,
+                        agent=agent,
+                        role=spec,
+                        task={k: t[k] for k in ("id", "action", "title", "feedback", "resource")},
+                        attempt=attempt,
+                        inputs=inputs,
+                        input_revision=src["revision"] if src else None,
+                        skills=skills_for(spec),
+                        upstream=[self._evidence(db, graph[p]) for p in t["deps"]],
+                    )
                     folder = self.root / "runs" / run
                     folder.mkdir(parents=True)
                     write_new(folder / "packet.json", packet)
@@ -351,12 +403,14 @@ class Company:
                     db.execute("UPDATE tasks SET state='failed',summary=? WHERE id=?", (str(exc), i))
                     event(db, "failed", str(exc), i, t["agent"])
                     continue
-                db.execute("""INSERT INTO runs(id,task,attempt,worker,secret,until,packet_sha,started)
-                           VALUES (?,?,?,?,?,?,?,?)""", (run, i, attempt, worker, digest(nonce),
-                                                         now + lease, digest(packet), now))
+                db.execute(
+                    """INSERT INTO runs(id,task,attempt,worker,secret,until,packet_sha,started)
+                           VALUES (?,?,?,?,?,?,?,?)""",
+                    (run, i, attempt, worker, digest(nonce), now + lease, digest(packet), now),
+                )
                 db.execute("UPDATE tasks SET state='running',attempt=?,run=? WHERE id=?", (attempt, run, i))
                 event(db, "running", f"{worker} · 第 {attempt} 次", i, t["agent"])
-                return dict(run=run, token=nonce, until=now+lease, packet=packet)
+                return dict(run=run, token=nonce, until=now + lease, packet=packet)
             return None
 
     @staticmethod
@@ -376,8 +430,56 @@ class Company:
             return until
 
     def complete(self, run, token, answer):
-        answer = clean(answer, 200000)
-        return self._finish(run, token, dict(verdict="review", summary=answer[:120], data={"advice": answer}), advisory=True)
+        from .handoff import unpack
+
+        data = unpack(answer)
+        return self._finish(
+            run, token, dict(verdict="review", summary=data["advice"][:120], data=data), advisory=True
+        )
+
+    def adopt(self, task, expected, previous):
+        """Explicit, optimistic user decision. Never accept a task or write to EDA here."""
+        with self.db() as db:
+            graph = tasks(db)
+            t = graph[task]
+            if t["state"] != "done" or t["run"] != expected or t["action"] != "consult":
+                raise ValueError("需要已完成的当前研判提案")
+            seen, queue = set(), [task]
+            while queue:
+                i = queue.pop()
+                if i in seen:
+                    continue
+                seen.add(i)
+                if graph[i]["state"] != "done" or graph[i]["verdict"] == "block":
+                    raise ValueError("提案上游有阻断，请先修订")
+                self._evidence(db, graph[i])
+                queue.extend(graph[i]["deps"])
+            proposal = self._evidence(db, t)["result"]["data"].get("proposal")
+            if not proposal:
+                raise ValueError("本次交付没有结构化提案")
+            key = proposal["source"]
+            row = db.execute("SELECT sha256 FROM inputs WHERE id=?", (key,)).fetchone()
+            if (row["sha256"] if row else "") != previous:
+                raise ValueError("目标输入已变化，请重新预览提案")
+            result = self._put(db, key, proposal["value"])
+            event(db, "adopt", f"{key} v{result['revision']} ← {t['run']}", task, t["agent"])
+            return dict(result, source=key)
+
+    def model_turn(self, task):
+        """Dispatch one user-selected advisory turn, never cascade model calls from the UI."""
+        from .worker import advise
+
+        ticket = self.claim("codex", task)
+        if not ticket:
+            raise ValueError("该研判工单尚未就绪或已被领取")
+        try:
+            return self.complete(ticket["run"], ticket["token"], advise(ticket["packet"]))
+        except Exception as exc:
+            with self.db() as db:
+                current = one(db, "SELECT ended FROM runs WHERE id=?", ticket["run"])
+                if not current["ended"]:
+                    fail(db, ticket["run"], task, str(exc)[:900])
+            raise
 
     def _finish(self, run, token, result, *, advisory=False):
         with self.db() as db:
@@ -390,27 +492,44 @@ class Company:
             for p in packet["upstream"]:
                 if p["sha256"] != self._evidence(db, graph[p["id"]])["sha256"]:
                     raise ValueError("上游已变化")
-            result["files"] = {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                               for p in folder.rglob("*") if p.is_file() and p.name != "packet.json"}
+            result["files"] = {
+                p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in folder.rglob("*")
+                if p.is_file() and p.name != "packet.json"
+            }
             sha = digest(result)
             write_new(folder / "result.json", result)
             db.execute("UPDATE runs SET result_sha=?,ended=? WHERE id=?", (sha, time.time(), run))
-            db.execute("UPDATE tasks SET state='done',verdict=?,summary=?,sha256=? WHERE id=? AND run=?",
-                       (result["verdict"], result["summary"], sha, r["task"], run))
+            db.execute(
+                "UPDATE tasks SET state='done',verdict=?,summary=?,sha256=? WHERE id=? AND run=?",
+                (result["verdict"], result["summary"], sha, r["task"], run),
+            )
             event(db, "done", result["summary"], r["task"], packet["agent"]["id"])
             return {"task": r["task"], "verdict": result["verdict"], "sha256": sha}
 
-    def run(self, jobs=4, model=None):
+    def run(self, jobs=4, model=None, max_turns=1):
         if type(jobs) is not int or not 1 <= jobs <= 32:
             raise ValueError("并行度为 1 到 32")
         if model not in (None, "codex"):
             raise ValueError("未知的模型执行器")
+        if type(max_turns) is not int or not 0 <= max_turns <= 1000:
+            raise ValueError("单次模型调用上限为 0 至 1000")
+        from threading import Lock
+
+        model_gate = Lock()
         from .engineering import execute
         from .worker import advise
 
         def drain():
+            nonlocal max_turns
             while True:
-                item = self.claim("local") or (model and self.claim(model))
+                item = self.claim("local")
+                if not item and model:
+                    with model_gate:
+                        if max_turns > 0:
+                            item = self.claim(model)
+                            if item:
+                                max_turns -= 1
                 if not item:
                     return
                 run, token, packet = item["run"], item["token"], item["packet"]

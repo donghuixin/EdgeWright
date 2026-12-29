@@ -1,8 +1,8 @@
 <h1 align="center">EdgeWright · 开物</h1>
 
 <p align="center">
-  <strong>面向可穿戴设备和无线传感器的整机设计 Skill</strong><br>
-  把主板、柔性板、外壳和感知测试放在同一次设计评审里。
+  <strong>一个人组建硬件研发团队 · 嘉立创 EDA 专业版工作台</strong><br>
+  由你担任 CEO，按需组建原理图、Layout、结构、射频、固件、采购、测试等团队。
 </p>
 
 <p align="center">
@@ -11,6 +11,8 @@
 </p>
 
 <p align="center">
+  <a href="docs/company/README.md">硬件一人公司</a> ·
+  <a href="docs/company/lceda.md">嘉立创 CLI</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="example/README.md">可穿戴案例</a> ·
   <a href="#从编辑器自动复核">MCP 自动复核</a> ·
@@ -22,6 +24,21 @@
   <a href="SKILL.md">Skill 入口</a> ·
   <a href="#star-history">Star History</a>
 </p>
+
+## 先开一个硬件项目
+
+在仓库根目录双击 Windows 的 [EdgeWright.cmd](EdgeWright.cmd)，或使用 Python 3.11+ 运行以下命令。工作台和离线算例只用标准库。初次可直接选择空白项目、单人布局、结构与布局双人协作、22 岗联调。
+
+```bash
+python -m edgewright serve --open -w ./my-board
+```
+
+![EdgeWright 设计工作台](docs/company/workbench.png)
+
+输入需求后可调整参与岗位。导入设计输入后，点「排程」选择实际检查，点「运行就绪工单」并行计算。在工序图中查看依赖，点击工单核对证据。自动执行的本地工具与需另行授权的模型研判分开。用户掌握采纳、验收和 EDA 写入决策。
+
+[组队、模型和示例](docs/company/README.md) · [嘉立创 EDA CLI](docs/company/lceda.md) · [Orca 源码对照](docs/company/orca.md) · [开发计划](docs/company/plan.md)
+
 
 ## 参赛演示 · BLE 记录器改版复核
 

@@ -1,4 +1,5 @@
 """Validate complete native requests before a mutation, verify a second snapshot after it."""
+
 import math
 
 
@@ -20,8 +21,11 @@ def wire_lines(wire):
 
 
 def validate(patch, kind):
-    groups = ({"move_parts", "add_tracks", "add_vias", "rebuild_copper"} if kind == "pcb"
-              else {"annotations", "wires", "net_flags"})
+    groups = (
+        {"move_parts", "add_tracks", "add_vias", "rebuild_copper"}
+        if kind == "pcb"
+        else {"annotations", "wires", "net_flags"}
+    )
     if not isinstance(patch, dict) or set(patch) - groups or not any(patch.values()):
         raise ValueError("补丁为空或包含未支持的字段")
     if type(patch.get("rebuild_copper", False)) is not bool:
@@ -43,11 +47,13 @@ def validate(patch, kind):
                 number(item.get("rotation", 0))
                 if item.get("layer", 1) not in (1, 2):
                     raise ValueError("器件只能在顶层或底层")
-            if k == "add_vias" and not (0 < number(item.get("hole_mm", .3)) < number(item.get("diameter_mm", .6))):
+            if k == "add_vias" and not (
+                0 < number(item.get("hole_mm", 0.3)) < number(item.get("diameter_mm", 0.6))
+            ):
                 raise ValueError("过孔焊盘直径必须大于正孔径")
             if k == "add_tracks":
-                xy = [number(item[s+"_mm"]) for s in ("x1", "y1", "x2", "y2")]
-                if xy[:2] == xy[2:] or number(item.get("width_mm", .2)) <= 0:
+                xy = [number(item[s + "_mm"]) for s in ("x1", "y1", "x2", "y2")]
+                if xy[:2] == xy[2:] or number(item.get("width_mm", 0.2)) <= 0:
                     raise ValueError("走线须有正长度和正线宽")
                 if type(item.get("layer", 1)) is not int or item.get("layer", 1) <= 0:
                     raise ValueError("走线层号不合法")
@@ -58,7 +64,13 @@ def validate(patch, kind):
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("注释或网络名不可为空")
             if k == "net_flags":
-                if item.get("kind", "NetPort") not in ("NetPort", "Power", "Ground", "AnalogGround", "ProtectGround"):
+                if item.get("kind", "NetPort") not in (
+                    "NetPort",
+                    "Power",
+                    "Ground",
+                    "AnalogGround",
+                    "ProtectGround",
+                ):
                     raise ValueError("不支持的网络标识")
                 if item.get("direction", "BI") not in ("BI", "IN", "OUT"):
                     raise ValueError("不支持的网络端口方向")
@@ -85,12 +97,12 @@ def differences(before, after, patch):
         return [p for p in geo[kind] if p["id"] not in ids]
 
     def matched(request, actual, fields):
-        return all(abs(request[k] - actual[k]) <= .003 for k in fields)
+        return all(abs(request[k] - actual[k]) <= 0.003 for k in fields)
 
     if before["type"] == "pcb":
         for kind, defaults, fields in (
-            ("tracks", {"layer": 1, "width_mm": .2}, ("x1_mm", "y1_mm", "x2_mm", "y2_mm", "width_mm")),
-            ("vias", {"hole_mm": .3, "diameter_mm": .6}, ("x_mm", "y_mm", "hole_mm", "diameter_mm")),
+            ("tracks", {"layer": 1, "width_mm": 0.2}, ("x1_mm", "y1_mm", "x2_mm", "y2_mm", "width_mm")),
+            ("vias", {"hole_mm": 0.3, "diameter_mm": 0.6}, ("x_mm", "y_mm", "hole_mm", "diameter_mm")),
         ):
             candidates = added(kind)
             for item in patch.get("add_" + kind, []):
@@ -107,8 +119,9 @@ def differences(before, after, patch):
             found = [p for p in after["parts"] if p["reference"] == mv["reference"]]
             if len(found) != 1 or not matched(mv, found[0], ("x_mm", "y_mm")):
                 problems.append(f"{mv['reference']} 位移回读不匹配")
-            elif (("layer" in mv and mv["layer"] != found[0]["layer"]) or
-                  ("rotation" in mv and abs(math.remainder(mv["rotation"]-found[0]["rotation"], 360)) > .01)):
+            elif ("layer" in mv and mv["layer"] != found[0]["layer"]) or (
+                "rotation" in mv and abs(math.remainder(mv["rotation"] - found[0]["rotation"], 360)) > 0.01
+            ):
                 problems.append(f"{mv['reference']} 旋转或层回读不匹配")
     else:
         for group, kind, field in (("annotations", "texts", "text"), ("net_flags", "flags", "net")):
@@ -124,7 +137,10 @@ def differences(before, after, patch):
             # Native EDA splits at junctions and may reverse segments or merge wire IDs.
             for line in wire_lines(wire):
                 for x, y in zip(line[::2], line[1::2]):
-                    if not any((not wire.get("net") or p.get("net") == wire["net"])
-                               and (x, y) in zip(p["line"][::2], p["line"][1::2]) for p in geo["wires"]):
+                    if not any(
+                        (not wire.get("net") or p.get("net") == wire["net"])
+                        and (x, y) in zip(p["line"][::2], p["line"][1::2])
+                        for p in geo["wires"]
+                    ):
                         problems.append("导线折点或网络回读不匹配")
     return problems

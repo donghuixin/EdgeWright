@@ -35,11 +35,9 @@ from edgewright_mcp.native import backend as make_backend, operate, exclusive  #
 from edgewright_mcp.team_tools import register as register_team  # noqa: E402
 from edgewright_mcp.ledger import read_ledger, verify_ledger  # noqa: E402
 from edgewright_mcp.transaction import (  # noqa: E402
-    apply_pcb_transaction,
     apply_schematic_transaction,
     capture_snapshot,
     last_snapshot_path,
-    run_native_signoff,
     undo_last_pcb_transaction,
 )
 

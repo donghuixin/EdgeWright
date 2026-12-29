@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from edgewright.catalog import ACTIONS, ROLES, ROOT, SKILLS, digest, skills_for
+from edgewright.catalog import ACTIONS, ROLES, ROOT, SKILLS, skills_for
 from edgewright.company import Company
 from edgewright.planning import demo, samples, suggest, wish
 

@@ -13,6 +13,12 @@ description: 面向可穿戴设备、无线传感节点和混合信号硬件的�
 
 用户需要原理图、PCB 和实际操作镜头时，先准备素材，再按 [VideoRecord](videorecord/SKILL.md) 采集并核对指定窗口。用户要把工程、录屏或科研照片剪成视频时，使用独立的 [VideoCut 技能](videocut/circuit-video-studio/SKILL.md)。视频脚本路径以该技能目录为准。单纯制作视频可直接从已有素材开始。
 
+## 在项目中组队
+
+需要按岗位协作、复用工程师或组织多阶段研发时，按 [硬件一人公司](docs/company/README.md) 运行。优先使用同一工作区的 `ew_company` 获取成员、输入、任务与证据。可用 `python -m edgewright` 完成同样操作。先查看现状和提案，再按需增员，勿用示例覆盖实际项目。宿主用 `ew_company_claim` 领取专业研判，只有授权的工作包材料可作为本次输入。人类负责决定是否采纳设计变更或接收交付。禁止自动采购、下单或对外发布。
+
+本机具备官方 CLI 时可按[原生操作手册](docs/company/lceda.md)直接探测会话、读取原理图与 PCB 或归档隔离副本，无需先安装浏览器扩展。按 UUID 与快照核对目标。保持原有的单项技能入口。
+
 ## 先弄清需要做出的决定
 
 - 新设计首次回复时提醒用户先配置所用 EDA 的 MCP。沿用已知环境，按需问操作系统、EDA 版本和 AI 客户端。根据[MCP 接入教程](https://github.com/donghuixin/low-power-iot-hardware-design/blob/main/references/11-eda-mcp-setup.md)给出对应安装、注册和只读验证步骤。已经接入时直接核对目标工程与页面。仅做方案、文件评审或用户希望稍后设置时，可直接推进。

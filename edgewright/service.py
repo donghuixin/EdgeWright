@@ -1,5 +1,7 @@
 """Small shared boundary for the desktop UI and hosted MCP tools."""
+
 from .planning import demo, suggest, wish
+from .workflow import propose, schedule
 from edgewright_mcp.native import CliLcedaBackend, operate
 from edgewright_mcp.config import atomic_write_json
 from edgewright_mcp.transaction import snapshot_fingerprint
@@ -23,6 +25,10 @@ def request(company, action, data=None, *, owner=False):
         return {"roles": suggest(p["text"])}
     if action == "wish":
         return wish(company, **p)
+    if action == "propose":
+        return propose(company)
+    if action == "schedule":
+        return schedule(company, **p)
     if action == "assign":
         return {"task": company.assign(**p)}
     if action == "demo":
@@ -33,6 +39,8 @@ def request(company, action, data=None, *, owner=False):
         return company.show(**p)
     if action == "retry":
         return company.decide(p["task"], "retry")
+    if owner and action == "adopt":
+        return company.adopt(**p)
     if owner and action == "decide":
         if p.get("decision") == "accept" and not p.get("expected"):
             raise ValueError("缺少待验收运行 ID")
@@ -46,20 +54,25 @@ def preview_path(company, snap):
 
 async def render_page(cli, company, session, snap):
     import math
+
     # Fit to visible diagram features, keeping CAD units for overlays and hit testing.
     points = [(p["x_grid"], p["y_grid"]) for p in snap["parts"]]
     for k in ("texts", "flags"):
         points.extend((p["x"], p["y"]) for p in snap["geometry"][k])
     for w in snap["geometry"]["wires"]:
         a = w["line"]
-        for line in (a if a and isinstance(a[0], list) else [a]):
+        for line in a if a and isinstance(a[0], list) else [a]:
             points.extend(zip(line[::2], line[1::2]))
     if not points:
         points = [(0, 0), (1200, 800)]
     xs, ys = zip(*points)
-    pad = max(80, (max(xs)-min(xs))*.07, (max(ys)-min(ys))*.07)
-    region = dict(minX=math.floor(min(xs)-pad), maxX=math.ceil(max(xs)+pad),
-                  minY=math.floor(min(ys)-pad), maxY=math.ceil(max(ys)+pad))
+    pad = max(80, (max(xs) - min(xs)) * 0.07, (max(ys) - min(ys)) * 0.07)
+    region = dict(
+        minX=math.floor(min(xs) - pad),
+        maxX=math.ceil(max(xs) + pad),
+        minY=math.floor(min(ys) - pad),
+        maxY=math.ceil(max(ys) + pad),
+    )
     args = dict(project=snap["project"], document=snap["document"], region=region, width=2600)
     result = await cli.run_script("preview.js", args, session)
     if result.get("document") != snap["document"] or not result.get("png", "").startswith("iVBOR"):

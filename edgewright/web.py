@@ -1,4 +1,5 @@
 """Loopback-only single-user workbench. The browser cannot submit commands or file paths."""
+
 import asyncio
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,25 +13,35 @@ import webbrowser
 from .catalog import clean, encode, key
 from .company import Company
 from .service import native, request, preview_path
+from .workflow import documents
 from edgewright_mcp.config import load_config
 from edgewright_mcp.native import find_lceda_executable
 
 STATIC = Path(__file__).with_name("studio")
-ASSETS = {"/": ("index.html", "text/html"), "/studio.css": ("studio.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript"), "/board.js": ("board.js", "text/javascript"),
-          "/mark.svg": ("mark.svg", "image/svg+xml")}
+ASSETS = {
+    "/": ("index.html", "text/html"),
+    "/studio.css": ("studio.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/flow.js": ("flow.js", "text/javascript"),
+    "/board.js": ("board.js", "text/javascript"),
+    "/mark.svg": ("mark.svg", "image/svg+xml"),
+}
 
 
 class Bench:
     def __init__(self, company):
+        self.enable_codex = False
         self.main = company
         self.projects = company.root / "projects"
         self.lock = threading.Lock()
         self.token = secrets.token_urlsafe(32)
 
     def available(self):
-        return sorted(p.name for p in self.projects.glob("*") if p.is_dir() and not p.is_symlink()
-                      and (p / ".edgewright/company/team.sqlite").is_file())
+        return sorted(
+            p.name
+            for p in self.projects.glob("*")
+            if p.is_dir() and not p.is_symlink() and (p / ".edgewright/company/team.sqlite").is_file()
+        )
 
     def resolve(self, project, create=False):
         if not project and not create:
@@ -50,22 +61,55 @@ class Bench:
                 return {"project": self.resolve(params["id"], True).workspace.name}
         c = self.resolve(project)
         if action == "status":
-            return dict(c.status(), project=project, main=self.main.workspace.name, projects=self.available(),
-                        editor={"installed": bool(find_lceda_executable()), "review_only": load_config(c.workspace)["review_only"]})
+            status = c.status()
+            docs = documents(c, status["inputs"])
+            return dict(
+                status,
+                model_enabled=self.enable_codex,
+                documents=docs,
+                project=project,
+                main=self.main.workspace.name,
+                projects=self.available(),
+                editor={
+                    "installed": bool(find_lceda_executable()),
+                    "review_only": load_config(c.workspace)["review_only"],
+                },
+            )
+        if action == "model":
+            if (
+                not self.enable_codex
+                or params.get("confirm") != "codex"
+                or type(params.get("task")) is not int
+            ):
+                raise ValueError("本次服务未授权执行模型")
+            return c.model_turn(params["task"])
         if action.startswith("eda."):
             operation = action[4:]
             if operation in ("pcb", "schematic", "save", "undo"):
                 if not params.get("expected") or params.pop("confirm", None) != params["expected"]:
                     raise ValueError("请核对目标和快照后提交")
                 # Dedicated CLI is used for writes. Never accept code, executable, path or endpoint.
-            if operation not in ("probe", "docs", "documents", "select", "snapshot", "check", "pcb", "schematic", "save", "undo"):
+            if operation not in (
+                "probe",
+                "docs",
+                "documents",
+                "select",
+                "snapshot",
+                "check",
+                "pcb",
+                "schematic",
+                "save",
+                "undo",
+            ):
                 raise ValueError("未注册的编辑器操作")
             return asyncio.run(native(c, operation, params))
         if action == "board":
             source = params["source"]
-            if source in ("pcb", "page"):
+            if source in ("pcb", "page") or source.startswith("eda-"):
+                if source == "eda-index":
+                    raise ValueError("请指定图页或 PCB")
                 snap = c.get(source)
-                if source == "page":
+                if snap.get("type") == "page":
                     cache = preview_path(c, snap)
                     if cache.is_file():
                         snap["preview"] = json.loads(cache.read_text(encoding="utf8"))
@@ -92,9 +136,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
-                         "form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+            "form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:",
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -110,9 +156,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = "http://127.0.0.1:" + str(self.server.server_port)
         auth = self.headers.get("Authorization", "")
-        if (not self.valid_host() or self.path != "/api" or self.headers.get("Origin", origin) != origin
-                or not hmac.compare_digest(auth.encode(), ("Bearer " + self.server.bench.token).encode())
-                or self.headers.get_content_type() != "application/json"):
+        if (
+            not self.valid_host()
+            or self.path != "/api"
+            or self.headers.get("Origin", origin) != origin
+            or not hmac.compare_digest(auth.encode(), ("Bearer " + self.server.bench.token).encode())
+            or self.headers.get_content_type() != "application/json"
+        ):
+            # Drain small rejected bodies before closing the socket on Windows.
+            length = self.headers.get("Content-Length", "")
+            if length.isdigit() and len(length) < 6:
+                self.connection.settimeout(2)
+                self.rfile.read(int(length))
             return self.reply(403, {"error": "请从终端打印的本次工作台链接进入"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -122,11 +177,22 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict) or not isinstance(data.get("params", {}), dict):
                 raise ValueError("请求格式错误")
-            result = self.server.bench.dispatch(clean(data["action"]), data.get("params", {}), data.get("project", ""))
+            result = self.server.bench.dispatch(
+                clean(data["action"]), data.get("params", {}), data.get("project", "")
+            )
             self.reply(200, {"data": result})
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             return
-        except (ValueError, TypeError, RuntimeError, OSError, KeyError, sqlite3.Error, AttributeError, IndexError) as exc:
+        except (
+            ValueError,
+            TypeError,
+            RuntimeError,
+            OSError,
+            KeyError,
+            sqlite3.Error,
+            AttributeError,
+            IndexError,
+        ) as exc:
             self.reply(400, {"error": str(exc)[:1400]})
 
 
@@ -136,8 +202,9 @@ def make_server(company, port=0):
     return server
 
 
-def serve(company, port=0, launch=False):
+def serve(company, port=0, launch=False, enable_codex=False):
     with make_server(company, port) as server:
+        server.bench.enable_codex = enable_codex
         url = f"http://127.0.0.1:{server.server_port}/#{server.bench.token}"
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:

@@ -27,8 +27,16 @@ class WorkbenchTests(unittest.TestCase):
     def call(self, action, params=None, project="", **headers):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         body = json.dumps(dict(action=action, params=params or {}, project=project))
-        c.request("POST", "/api", body=body, headers={"Content-Type": "application/json",
-                  "Authorization": "Bearer " + self.server.bench.token, **headers})
+        c.request(
+            "POST",
+            "/api",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + self.server.bench.token,
+                **headers,
+            },
+        )
         reply = c.getresponse()
         result = json.loads(reply.read())
         c.close()
@@ -38,7 +46,7 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.call("status", Authorization="")[0], 403)
         self.assertEqual(self.call("status", Origin="https://example.org")[0], 403)
         self.assertEqual(self.call("status", Host="invalid:8000")[0], 403)
-        self.assertEqual(self.call("status", **{"Content-Type":"text/plain"})[0], 403)
+        self.assertEqual(self.call("status", **{"Content-Type": "text/plain"})[0], 403)
         for op in ["eda.invoke", "eda.raw", "shell", "complete", "claim", "eda.save", "eda.undo"]:
             self.assertEqual(self.call(op)[0], 400)
         c = http.client.HTTPConnection("127.0.0.1", self.port)

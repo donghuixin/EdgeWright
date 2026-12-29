@@ -1,4 +1,5 @@
 """Real stdio protocol verification. Optional --session only reads a caller-selected live page."""
+
 import argparse
 import asyncio
 import json
@@ -14,8 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 async def verify(workdir, session=None):
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "edgewright_mcp/server.py")],
-                                   env={**os.environ, "PYTHONUTF8": "1"})
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=[str(ROOT / "edgewright_mcp/server.py")],
+        env={**os.environ, "PYTHONUTF8": "1"},
+    )
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
         await client.initialize()
 
@@ -31,8 +35,11 @@ async def verify(workdir, session=None):
         await call("ew_company", action="demo", params={"size": "pair"})
         data = await call("ew_company", action="run")
         assert data["tasks"][2]["verdict"] == "pass"
-        await call("ew_company", action="assign", params={"agent": "mechanical", "action": "consult",
-                                                         "title": "协议验证", "after": [3]})
+        await call(
+            "ew_company",
+            action="assign",
+            params={"agent": "mechanical", "action": "consult", "title": "协议验证", "after": [3]},
+        )
         job = await call("ew_company_claim")
         assert job["packet"]["upstream"][0]["result"]["data"]["count"] == 9
         credentials = {"run": job["run"], "token": job["token"]}

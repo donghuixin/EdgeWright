@@ -1,4 +1,5 @@
 """EdgeWright project commands. Every command uses the same durable company state."""
+
 import argparse
 import json
 from pathlib import Path
@@ -14,13 +15,19 @@ def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-w", "--workspace", default=argparse.SUPPRESS, help="项目目录")
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="JSON 输出")
-    top = argparse.ArgumentParser(prog="python -m edgewright", description="EdgeWright 硬件设计工作台", parents=[common])
+    top = argparse.ArgumentParser(
+        prog="python -m edgewright", description="EdgeWright 硬件设计工作台", parents=[common]
+    )
     subs = top.add_subparsers(dest="cmd", required=True)
 
     def command(name, help_text):
         return subs.add_parser(name, help=help_text, parents=[common])
 
-    for name, help_text in (("init", "初始化项目"), ("roles", "列出岗位、工具与默认技能"), ("status", "查看团队与工单")):
+    for name, help_text in (
+        ("init", "初始化项目"),
+        ("roles", "列出岗位、工具与默认技能"),
+        ("status", "查看团队与工单"),
+    ):
         command(name, help_text)
     p = command("new", "招聘工程师，可重复创建同岗成员")
     p.add_argument("role")
@@ -38,6 +45,8 @@ def parser():
     p.add_argument("text")
     p.add_argument("--roles", nargs="+")
     p.add_argument("--preview", action="store_true")
+    p = command("plan", "按当前设计输入推荐工程工单")
+    p.add_argument("--apply", action="store_true", help="创建并复用团队与工单")
     p = command("assign", "指定岗位实例与前置工单")
     p.add_argument("agent")
     p.add_argument("action", nargs="?", choices=list(ACTIONS), default="consult")
@@ -61,7 +70,11 @@ def parser():
     p = command("show", "查看交付、校验结果与历史")
     p.add_argument("task", type=int)
     p.add_argument("--attempt", type=int)
-    for name, help_text in (("accept", "用户验收交付"), ("return", "退回并重排下游"), ("retry", "重试执行失败的任务")):
+    for name, help_text in (
+        ("accept", "用户验收交付"),
+        ("return", "退回并重排下游"),
+        ("retry", "重试执行失败的任务"),
+    ):
         p = command(name, help_text)
         p.add_argument("task", type=int)
         p.add_argument("--reason", default="", required=name == "return")
@@ -73,10 +86,19 @@ def parser():
             p.add_argument("size", choices=["solo", "pair", "full"])
             p.add_argument("--plan-only", action="store_true")
         else:
+            p.add_argument("--max-turns", type=int, default=1, help="本次允许的最多模型调用数")
             p.add_argument("--model", choices=["codex"], help="显式授权向本机 Codex CLI 提交就绪研判工作包")
+    p = command("adopt", "用户明确采纳一份工程输入提案")
+    p.add_argument("task", type=int)
+    p.add_argument("--expected", required=True, help="研判运行 ID")
+    p.add_argument("--previous", default="", help="覆盖旧输入时需要本次预览的 sha256")
+    p = command("archive", "从无界面 CLI 会话读取工程全部原理图和 PCB 快照")
+    p.add_argument("--session", required=True)
+    p.add_argument("--skip-previews", action="store_true")
     p = command("serve", "启动本机硬件工作台")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--open", action="store_true")
+    p.add_argument("--enable-codex", action="store_true", help="启用本机用户逐单选择模型执行")
     p = command("eda", "透传官方 CLI，示例 eda -- doctor")
     p.add_argument("args", nargs=argparse.REMAINDER)
     return top
@@ -84,17 +106,28 @@ def parser():
 
 def dispatch(a):
     import os
+
     cmd = a.cmd
     if cmd == "eda":
         from edgewright_mcp.native import forward
+
         args = a.args[1:] if a.args[:1] == ["--"] else a.args
         raise SystemExit(forward(args or ["--help"]))
     if cmd == "wish" and a.preview:
         return {"roles": a.roles or suggest(a.text)}
     c = Company(getattr(a, "workspace", "."))
+    if cmd == "adopt":
+        return c.adopt(a.task, a.expected, a.previous)
+    if cmd == "archive":
+        import asyncio
+        from .archive import archive
+        from edgewright_mcp.native import CliLcedaBackend
+
+        return asyncio.run(archive(c, CliLcedaBackend(), a.session, not a.skip_previews))
     if cmd == "serve":
         from .web import serve
-        return serve(c, a.port, a.open)
+
+        return serve(c, a.port, a.open, a.enable_codex)
     if cmd == "roles":
         return c.roles()
     if cmd in ("init", "status"):
@@ -107,8 +140,17 @@ def dispatch(a):
         return c.member(a.agent, note=a.text) if cmd == "note" else c.member(a.agent, paused=cmd == "pause")
     if cmd == "wish":
         return wish(c, a.text, a.roles)
+    if cmd == "plan":
+        from .workflow import propose, schedule
+
+        plan = propose(c)
+        return schedule(c, plan["fingerprint"]) if a.apply else plan
     if cmd == "assign":
-        return {"task": c.assign(a.agent, a.action, title=a.title, source=a.source, after=a.after, resource=a.resource)}
+        return {
+            "task": c.assign(
+                a.agent, a.action, title=a.title, source=a.source, after=a.after, resource=a.resource
+            )
+        }
     if cmd == "put":
         return c.put(a.source, json.loads(Path(a.path).read_text("utf-8-sig")))
     if cmd == "get":
@@ -127,7 +169,7 @@ def dispatch(a):
     if cmd == "demo":
         status = demo(c, a.size)
         return status if a.plan_only else c.run(a.jobs)
-    return c.run(a.jobs, a.model)
+    return c.run(a.jobs, a.model, a.max_turns)
 
 
 def main():
@@ -139,17 +181,23 @@ def main():
         if getattr(a, "json", False):
             print(encode(result))
         elif a.cmd in ("init", "status", "run", "demo"):
-            print(f"{result['name']} · CEO 用户 · {len(result['agents'])} 名工程师 · {len(result['tasks'])} 张工单")
+            print(
+                f"{result['name']} · CEO 用户 · {len(result['agents'])} 名工程师 · {len(result['tasks'])} 张工单"
+            )
             for agent in result["agents"]:
                 print(f"  {agent['id']:<18} {agent['name']}" + (" [暂停]" if agent["paused"] else ""))
             for t in result["tasks"]:
-                print(f"#{t['id']:03d} {t['agent']:<16} {t['state']:<8} {t['verdict'] or '-':<7} "
-                      f"{t['title']}  {t['summary'] or t['waiting'] or ''} {t['decision'] or ''}")
+                print(
+                    f"#{t['id']:03d} {t['agent']:<16} {t['state']:<8} {t['verdict'] or '-':<7} "
+                    f"{t['title']}  {t['summary'] or t['waiting'] or ''} {t['decision'] or ''}"
+                )
         elif a.cmd == "roles":
             for code, r in result.items():
                 print(f"{code:<16} {r['title']} · {', '.join(r['tools'])} · {', '.join(r['skills'])}")
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
+        if a.cmd == "archive" and result["errors"]:
+            return 1
         if a.cmd in ("run", "demo") and any(t["state"] == "failed" for t in result["tasks"]):
             return 1
         return 0

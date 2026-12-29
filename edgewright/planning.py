@@ -1,4 +1,5 @@
 """Composable recipes over one organization model. Only demos read bundled fixtures."""
+
 import json
 import re
 
@@ -18,9 +19,11 @@ def samples():
         "design": {"design": example("design-v2"), "baseline": example("design-v1")},
         "mating": example("mating"),
         "assembly": {"pairs": example("assembly-pairs"), "anchors": ["A", "B", "C"], "tolerance_mm": 0.2},
-        "package": pa["package_spec"], "mlcc": pa["mlcc_bad_0402"],
+        "package": pa["package_spec"],
+        "mlcc": pa["mlcc_bad_0402"],
         "pins": {**{k: pa[k] for k in ("datasheet_pin_text", "visual_pins")}, "part": "TMP117_EP"},
-        "step": pa["load_step"], "filter": pa["rc_filter"],
+        "step": pa["load_step"],
+        "filter": pa["rc_filter"],
         "bus": {k: bus[k] for k in ("corridors", "net_groups", "group_route", "stackup")},
         "fab": {"board": bus["dfm_board_faulty_4l"], "layers": 4},
         "mcu": {k: mcu[k] for k in ("mcu", "signals", "board_id")},
@@ -33,10 +36,12 @@ def demo(company, size):
         raise ValueError("请选择 solo、pair 或 full")
     data = samples()
     with company.db() as db:
-        if any(db.execute("SELECT 1 FROM " + table).fetchone() for table in ("tasks", "agents", "inputs", "meta")):
+        if any(
+            db.execute("SELECT 1 FROM " + table).fetchone() for table in ("tasks", "agents", "inputs", "meta")
+        ):
             raise ValueError("示例须使用空工作区，原有项目保持不变")
         db.execute("INSERT INTO meta VALUES('demo',?)", (size,))
-        for source in (data if size == "full" else ["board"]):
+        for source in data if size == "full" else ["board"]:
             company._put(db, source, data[source])
         roles = ROLES if size == "full" else (["layout"] if size == "solo" else ["mechanical", "layout"])
         team = {role: company._new(db, role) for role in roles}
@@ -69,8 +74,28 @@ def demo(company, size):
             fw = add("firmware", "firmware", mux)
             bom = add("sourcing", "bom")
             dfm = add("manufacturing", "dfm")
-            check = [need, box, sch, place, fit, budget, link, pins, package, bias, ac, step, alignment,
-                     mating, corridor, route, mux, fw, bom, dfm]
+            check = [
+                need,
+                box,
+                sch,
+                place,
+                fit,
+                budget,
+                link,
+                pins,
+                package,
+                bias,
+                ac,
+                step,
+                alignment,
+                mating,
+                corridor,
+                route,
+                mux,
+                fw,
+                bom,
+                dfm,
+            ]
             tests = add("test", "testplan", *check)
             add("review", "audit", *check, tests)
             add("cut", "timeline", add("record", "shotlist", sch, place, fit))
@@ -105,9 +130,13 @@ RULES = {
 DEPENDS = {
     "schematic": ["architect", "components", "power", "analog", "rf", "embedded"],
     "layout": ["schematic", "mechanical", "library", "rf", "flex"],
-    "routing": ["layout"], "assembly": ["mechanical", "layout"], "firmware": ["embedded", "schematic"],
-    "manufacturing": ["routing", "layout", "sourcing"], "simulation": ["power", "analog"],
-    "record": ["schematic", "layout", "routing"], "cut": ["record"],
+    "routing": ["layout"],
+    "assembly": ["mechanical", "layout"],
+    "firmware": ["embedded", "schematic"],
+    "manufacturing": ["routing", "layout", "sourcing"],
+    "simulation": ["power", "analog"],
+    "record": ["schematic", "layout", "routing"],
+    "cut": ["record"],
 }
 
 
@@ -134,9 +163,31 @@ def wish(company, text, roles=None):
             existing = next((a["id"] for a in roster if a["role"] == role), None)
             team[role] = existing or company._new(db, role)
         assigned = {}
-        order = ["product", "architect", "mechanical", "components", "library", "power", "analog", "rf",
-                 "flex", "embedded", "schematic", "layout", "routing", "simulation", "firmware", "assembly",
-                 "sourcing", "manufacturing", *[x for x in selected if x not in ROLES], "test", "review", "record", "cut"]
+        order = [
+            "product",
+            "architect",
+            "mechanical",
+            "components",
+            "library",
+            "power",
+            "analog",
+            "rf",
+            "flex",
+            "embedded",
+            "schematic",
+            "layout",
+            "routing",
+            "simulation",
+            "firmware",
+            "assembly",
+            "sourcing",
+            "manufacturing",
+            *[x for x in selected if x not in ROLES],
+            "test",
+            "review",
+            "record",
+            "cut",
+        ]
         for role in order:
             if role not in team:
                 continue
@@ -146,7 +197,7 @@ def wish(company, text, roles=None):
             if "product" in assigned:
                 deps.append(assigned["product"])
             action = "requirements" if role == "product" else "consult"
-            title = (ROLES.get(role, {}).get("title", role) + " · " + text[:65])
+            title = ROLES.get(role, {}).get("title", role) + " · " + text[:65]
             assigned[role] = company._assign(db, team[role], action, title, source, deps)
         event(db, "wish", text[:180])
     return {"input": source, "team": team, "tasks": assigned}
