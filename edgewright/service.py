@@ -1,6 +1,8 @@
 """Small shared boundary for the desktop UI and hosted MCP tools."""
 from .planning import demo, suggest, wish
 from edgewright_mcp.native import CliLcedaBackend, operate
+from edgewright_mcp.config import atomic_write_json
+from edgewright_mcp.transaction import snapshot_fingerprint
 
 
 def request(company, action, data=None, *, owner=False):
@@ -38,6 +40,34 @@ def request(company, action, data=None, *, owner=False):
     raise ValueError("操作不在岗位权限内")
 
 
+def preview_path(company, snap):
+    return company.root / "previews" / (snapshot_fingerprint(snap) + ".json")
+
+
+async def render_page(cli, company, session, snap):
+    import math
+    # Fit to visible diagram features, keeping CAD units for overlays and hit testing.
+    points = [(p["x_grid"], p["y_grid"]) for p in snap["parts"]]
+    for k in ("texts", "flags"):
+        points.extend((p["x"], p["y"]) for p in snap["geometry"][k])
+    for w in snap["geometry"]["wires"]:
+        a = w["line"]
+        for line in (a if a and isinstance(a[0], list) else [a]):
+            points.extend(zip(line[::2], line[1::2]))
+    if not points:
+        points = [(0, 0), (1200, 800)]
+    xs, ys = zip(*points)
+    pad = max(80, (max(xs)-min(xs))*.07, (max(ys)-min(ys))*.07)
+    region = dict(minX=math.floor(min(xs)-pad), maxX=math.ceil(max(xs)+pad),
+                  minY=math.floor(min(ys)-pad), maxY=math.ceil(max(ys)+pad))
+    args = dict(project=snap["project"], document=snap["document"], region=region, width=2600)
+    result = await cli.run_script("preview.js", args, session)
+    if result.get("document") != snap["document"] or not result.get("png", "").startswith("iVBOR"):
+        raise ValueError("原生预览未返回目标图页 PNG")
+    atomic_write_json(preview_path(company, snap), result)
+    return result["title"]
+
+
 async def native(company, action, data):
     cli = CliLcedaBackend()
     if action == "probe":
@@ -47,4 +77,9 @@ async def native(company, action, data):
     result = await operate(cli, company.workspace, action, **data)
     if action == "snapshot":
         result["sync"] = company.put(result["type"], result)
+        if result["type"] == "page":
+            try:
+                result["preview_title"] = await render_page(cli, company, data["session"], result)
+            except (RuntimeError, ValueError, OSError, KeyError) as exc:
+                result["preview_error"] = str(exc)[:230]
     return result

@@ -11,6 +11,15 @@ const rawComponents = isPcb
     : await eda.sch_PrimitiveComponent.getAll("part", false);
 
 const parts = [];
+const schNets = new Map();
+if (!isPcb) {
+    const list = JSON.parse(await eda.sch_Netlist.getNetlist("JLCEDA"));
+    if (!list.components || (list.projectId && list.projectId !== doc.parentProjectUuid)) throw Error("工程网表未就绪");
+    for (const [uid, component] of Object.entries(list.components)) {
+        const ref = component.props?.Designator;
+        if (ref) schNets.set(uid, component.pinInfoMap ?? {});
+    }
+}
 let unreadPins = 0;
 const pinMap = {};
 const pads = [];
@@ -45,6 +54,8 @@ for (const c of rawComponents) {
         row.layer = c.getState_Layer();
         row.rotation = c.getState_Rotation();
     } else {
+        row.uid = c.getState_UniqueId?.() ?? "";
+        row.subpart = c.getState_SubPartName?.() ?? "";
         row.x_grid = c.getState_X?.() ?? 0;
         row.y_grid = c.getState_Y?.() ?? 0;
         row.rotation = c.getState_Rotation?.() ?? 0;
@@ -55,7 +66,12 @@ for (const c of rawComponents) {
             for (const p of pins || []) {
                 const pinNum = String((isPcb ? p.getState_PadNumber?.() ?? p.padNumber :
                     p.getState_PinNumber?.() ?? p.pinNumber) ?? "");
-                const netName = String(p.getState_Net?.() || p.net || "");
+                const pin = !isPcb && schNets.get(row.uid)?.[pinNum];
+                const netName = String(isPcb ? p.getState_Net?.() || p.net || "" : pin?.net || "");
+                if (!isPcb) {
+                    (row.pins ??= []).push({n:pinNum, label:p.getState_PinName?.(), net:netName,
+                        x:p.getState_X(), y:p.getState_Y(), nc:!!p.getState_NoConnected?.(), mapped:!!pin});
+                }
                 if (isPcb) {
                     const pad = p.getState_Pad?.() ?? [];
                     const size = v => Number.isFinite(v) ? +(v * MIL_TO_MM).toFixed(5) : null;
@@ -99,6 +115,7 @@ if (isPcb) {
     const rats = await eda.pcb_Document.getRatlines();
     summary.ratline_count = Array.isArray(rats) ? rats.length : rats.total ?? (rats.hasMore ? null : rats.items?.length ?? null);
 } else {
+    summary.unmapped_pins = parts.reduce((n,p)=>n+(p.pins||[]).filter(x=>!x.mapped).length,0);
     const texts = await eda.sch_PrimitiveText.getAll();
     const wires = await eda.sch_PrimitiveWire.getAll();
     const flags = [...await eda.sch_PrimitiveComponent.getAll("netflag",false),

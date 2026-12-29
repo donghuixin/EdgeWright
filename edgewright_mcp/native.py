@@ -92,7 +92,7 @@ class CliLcedaBackend:
         if script_name == "export_fab.js" and (args or {}).get("exportFiles"):
             raise ValueError("本入口只运行 ERC/DRC。如需制造文件，请用原生 CLI 显式选择格式与导出位置")
         if script_name not in ("snapshot_full.js", "pcb_apply.js", "schematic_apply.js", "export_fab.js",
-                               "library_build.js", "documents.js", "select.js", "save.js", "geometry.js"):
+                               "library_build.js", "documents.js", "select.js", "save.js", "preview.js"):
             raise ValueError("仅允许注册的工程脚本")
         source = build_invoke_code(script_name, args)
         result = await self.request("invoke", "--session", str(session_id), "--timeout",

@@ -87,11 +87,21 @@ def execute(packet, workdir):
             raise ValueError("快照指纹或文档类型不匹配")
         refs = Counter(p["reference"] for p in d["parts"])
         summary = d["summary"]
-        duplicates = [r for r in refs if not r or refs[r] > 1]
+        def ambiguous(ref):
+            if not ref:
+                return True
+            if refs[ref] == 1:
+                return False
+            rows = [p for p in d["parts"] if p["reference"] == ref]
+            units = {p.get("subpart") for p in rows}
+            # A multi-unit PMIC has one shared unique ID and distinct symbol units.
+            return (d["type"] != "page" or not all(units) or len(units) != len(rows)
+                    or not rows[0].get("uid") or len({p.get("uid") for p in rows}) != 1)
+        duplicates = [r for r in refs if ambiguous(r)]
         result = dict(project=d["project"], document=d["document"], baseline=d["snapshot_hash"],
                       summary=summary, duplicate_or_missing=duplicates,
                       locked=[p["reference"] for p in d["parts"] if p.get("locked")])
-        verdict = "block" if duplicates or summary.get("pin_read_errors") else "review"
+        verdict = "block" if duplicates or summary.get("pin_read_errors") or summary.get("unmapped_pins") else "review"
         if action == "pcb_review":
             lengths = Counter()
             for tr in d["geometry"]["tracks"]:
@@ -104,7 +114,7 @@ def execute(packet, workdir):
             return output(result, f"{len(d['parts'])} 个器件 · {len(lengths)} 个直线网络 · {summary.get('ratline_count')} 根飞线", verdict)
         result["wire_nets"] = dict(Counter(p.get("net") or "(无名)" for p in d["geometry"]["wires"]))
         result["pin_count"] = len(d["pin_map"])
-        return output(result, f"{len(d['parts'])} 个器件 · {summary['wire_count']} 组导线 · 待 ERC 复核", verdict)
+        return output(result, f"{len(refs)} 个位号 · {summary['wire_count']} 组导线 · 待 ERC 复核", verdict)
     if action == "requirements":
         text = clean(d["wish"], 8000)
         values = re.findall(r"\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?){0,2}\s*"

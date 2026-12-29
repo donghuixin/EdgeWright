@@ -1,0 +1,136 @@
+"""Optional end-to-end workbench test. Use a local Chromium binary and Python Playwright."""
+import argparse
+from pathlib import Path
+import sys
+import tempfile
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from edgewright.company import Company
+from edgewright.planning import demo
+from edgewright.web import make_server
+
+
+def verify(browser, workspace, output, inspect_only=False):
+    company = Company(workspace)
+    if not inspect_only:
+        demo(company, "full")
+        company.run()
+    with make_server(company) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 920}, reduced_motion="reduce")
+            page.set_default_timeout(6500)
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("console", lambda m: print("browser", m.text[:200]) if m.type in ("error", "warning") else None)
+            page.goto(f"http://127.0.0.1:{server.server_port}/#{server.bench.token}")
+
+            def capture(file):
+                page.wait_for_timeout(300)
+                if errors:
+                    raise RuntimeError(errors)
+                if output:
+                    page.screenshot(path=str(output / (file + ".png")))
+
+            def click(action, value=None, prefix=""):
+                selector = f'[data-op="{action}"]' + (f'[data-v="{value}"]' if value is not None else "")
+                page.locator(prefix + selector).first.click()
+
+            def submit():
+                page.locator('#modal [type="submit"]').click()
+                page.locator("#modal").wait_for(state="hidden")
+
+            page.wait_for_timeout(400)
+            capture("board")
+            page.locator("#legend span").wait_for()
+            click("zoom", "1.25")
+            page.get_by_text("125%", exact=True).wait_for()
+            click("fit")
+            click("find", prefix="#tools ")
+            page.locator("#query").fill("U1")
+            click("locate", prefix="#found ")
+            page.locator("#modal").wait_for(state="hidden")
+            click("fit")
+            click("layers", prefix="#tools ")
+            click("layer", prefix="#layerRows ")
+            click("layer", prefix="#layerRows ")
+            click("close")
+            if page.locator('#tabs [data-v="page"]').count():
+                click("source", "page", "#tabs ")
+                page.get_by_text("SCH", exact=True).wait_for()
+                capture("schematic")
+            click("mode", "team", "nav ")
+            capture("team")
+            if not inspect_only:
+                click("new", "mechanical", ".pool ")
+                page.locator('[name="name"]').fill("结构二组")
+                submit()
+                assert page.get_by_text("结构二组", exact=True).count()
+                click("pause", "mechanical-2")
+                page.locator('[data-v="mechanical-2"][title="恢复"]').wait_for()
+                click("pause", "mechanical-2")
+            click("mode", "eda", "nav ")
+            capture("eda")
+            click("mode", "work", "nav ")
+            click("tab", "issues")
+            capture("issues")
+            click("task", prefix="#tableWrap ")
+            page.locator("#modal pre").first.wait_for()
+            capture("report")
+            click("close")
+            click("tab", "tasks")
+            for name, w, h in [("small", 1080, 720), ("phone", 390, 844)]:
+                page.set_viewport_size({"width": w, "height": h})
+                capture(name)
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if not inspect_only:
+                click("projects")
+                page.locator('[name="id"]').fill("lab-test")
+                submit()
+                capture("new")
+                click("demo", "pair")
+                page.locator("#legend span").wait_for()
+                click("task", "3")
+                click("accept", "3")
+                page.get_by_text("已接收", exact=True).wait_for()
+                click("task", "2")
+                click("return", "2")
+                page.locator('[name="reason"]').fill("复核板框")
+                submit()
+                click("run")
+                page.locator("#legend span").wait_for()
+                click("wish")
+                page.locator('#wishText').fill("蓝牙传感器 PCB 布局，42×28 mm")
+                click("suggest")
+                page.locator('[name="rolelist"][value="rf"]:checked').wait_for()
+                submit()
+                page.set_viewport_size({"width": 1366, "height": 768})
+                click("assign", prefix="#topline ")
+                page.locator('#assignee').select_option("layout")
+                page.locator('#action').select_option("place")
+                submit()
+                click("run")
+                page.locator("body:not(.busy)").wait_for()
+                assert len(server.bench.resolve("lab-test").status()["tasks"]) >= 7
+            assert not errors, errors
+            page.close()
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--browser")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--inspect", type=Path, help="read an existing demo without changing its tasks")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.browser, headless=True)
+        verify(browser, args.inspect or Path(tmp)/"Sensor-01", args.output, bool(args.inspect))
+        browser.close()
+    print("Workbench UI verified")

@@ -353,7 +353,9 @@ async def apply_schematic_transaction(
             raise RuntimeError("原理图已写入，回读不一致，请检查画布 · " + ", ".join(drift))
     connectivity_report = None
     if expected_pin_map:
-        connectivity_report = compare_pin_connectivity(expected_pin_map, exec_res.get("pin_map", {}))
+        if after.get("summary", {}).get("pin_read_errors") or after.get("summary", {}).get("unmapped_pins"):
+            raise RuntimeError("网表存在未解析引脚，不能确认连通性")
+        connectivity_report = compare_pin_connectivity(expected_pin_map, after.get("pin_map", {}))
         if not connectivity_report["equivalent"]:
             append_ledger(
                 workdir,

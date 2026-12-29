@@ -1,5 +1,6 @@
 const project = await eda.dmt_Project.getCurrentProjectInfo();
 if (!project?.uuid) throw Error("请先打开工程");
+if(!await eda.dmt_Project.waitForReady(project.uuid,30000)) throw Error("请等待工程树加载后重试");
 const boards = await eda.dmt_Board.getAllBoardsInfo();
 const documents = [];
 for (const board of boards) {
