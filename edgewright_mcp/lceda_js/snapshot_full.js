@@ -11,7 +11,9 @@ const rawComponents = isPcb
     : await eda.sch_PrimitiveComponent.getAll("part", false);
 
 const parts = [];
+let unreadPins = 0;
 const pinMap = {};
+const pads = [];
 
 for (const c of rawComponents) {
     const props = c.getState_OtherProperty?.() ?? {};
@@ -51,29 +53,60 @@ for (const c of rawComponents) {
         try {
             const pins = await c.getAllPins();
             for (const p of pins || []) {
-                const pinNum = String(p.getState_PinNumber?.() || p.pinNumber || "");
+                const pinNum = String((isPcb ? p.getState_PadNumber?.() ?? p.padNumber :
+                    p.getState_PinNumber?.() ?? p.pinNumber) ?? "");
                 const netName = String(p.getState_Net?.() || p.net || "");
+                if (isPcb) {
+                    const pad = p.getState_Pad?.() ?? [];
+                    const size = v => Number.isFinite(v) ? +(v * MIL_TO_MM).toFixed(5) : null;
+                    pads.push({id:String(p.getState_PrimitiveId()), reference:ref, number:pinNum,
+                        net:netName, layer:p.getState_Layer(), shape:pad[0], rotation:p.getState_Rotation(),
+                        x_mm:size(p.getState_X()),y_mm:size(p.getState_Y()),width_mm:size(pad[1]),height_mm:size(pad[2])});
+                }
                 if (ref && pinNum) {
                     pinMap[`${ref}.${pinNum}`] = netName;
                 }
             }
-        } catch (_) {}
+        } catch (_) { unreadPins++; }
     }
     parts.push(row);
 }
 
-const summary = {};
+const summary = {pin_read_errors:unreadPins};
+const geometry = {};
+const id = p => p.getState_PrimitiveId();
+const mm = x => Number((x * MIL_TO_MM).toFixed(5));
+const sortById = (a,b) => String(a.id).localeCompare(String(b.id));
+parts.sort(sortById);
 if (isPcb) {
-    try {
-        const tracks = (await eda.pcb_PrimitiveLine?.getAll?.()) || [];
-        const vias = (await eda.pcb_PrimitiveVia?.getAll?.()) || [];
-        const pours = (await eda.pcb_PrimitivePour?.getAll?.()) || [];
-        const ratlines = (await eda.pcb_Drc?.getRatlines?.()) || [];
-        summary.track_count = tracks.length;
-        summary.via_count = vias.length;
-        summary.pour_count = pours.length;
-        summary.ratline_count = Array.isArray(ratlines) ? ratlines.length : 0;
-    } catch (_) {}
+    geometry.pads = pads.sort(sortById);
+    summary.pad_count = pads.length;
+    const tracks = await eda.pcb_PrimitiveLine.getAll();
+    const vias = await eda.pcb_PrimitiveVia.getAll();
+    const pours = await eda.pcb_PrimitivePour.getAll();
+    geometry.tracks = tracks.map(p => ({id:id(p),net:p.getState_Net(),layer:p.getState_Layer(),
+        x1_mm:mm(p.getState_StartX()),y1_mm:mm(p.getState_StartY()),
+        x2_mm:mm(p.getState_EndX()),y2_mm:mm(p.getState_EndY()),
+        width_mm:mm(p.getState_LineWidth()),locked:p.getState_PrimitiveLock()})).sort(sortById);
+    geometry.vias = vias.map(p => ({id:id(p),net:p.getState_Net(),x_mm:mm(p.getState_X()),
+        y_mm:mm(p.getState_Y()),hole_mm:mm(p.getState_HoleDiameter()),
+        diameter_mm:mm(p.getState_Diameter()),locked:p.getState_PrimitiveLock()})).sort(sortById);
+    geometry.pours = pours.map(p => ({id:id(p), net:p.getState_Net(),layer:p.getState_Layer(),
+        polygon:p.getState_Polygon?.()})).sort(sortById);
+    summary.track_count = tracks.length;
+    summary.via_count = vias.length;
+    summary.pour_count = pours.length;
+    const rats = await eda.pcb_Document.getRatlines();
+    summary.ratline_count = Array.isArray(rats) ? rats.length : rats.total ?? (rats.hasMore ? null : rats.items?.length ?? null);
+} else {
+    const texts = await eda.sch_PrimitiveText.getAll();
+    const wires = await eda.sch_PrimitiveWire.getAll();
+    const flags = [...await eda.sch_PrimitiveComponent.getAll("netflag",false),
+                   ...await eda.sch_PrimitiveComponent.getAll("netport",false)];
+    geometry.texts = texts.map(p => ({id:id(p),text:p.getState_Content(),x:p.getState_X(),y:p.getState_Y()})).sort(sortById);
+    geometry.wires = wires.map(p => ({id:id(p),net:p.getState_Net(),line:p.getState_Line()})).sort(sortById);
+    geometry.flags = flags.map(p => ({id:id(p),net:p.getState_Net(),x:p.getState_X(),y:p.getState_Y()})).sort(sortById);
+    Object.assign(summary,{wire_count:wires.length,text_count:texts.length,flag_count:flags.length});
 }
 
 const after = await eda.dmt_SelectControl.getCurrentDocumentInfo();
@@ -87,6 +120,7 @@ return {
     title: String(doc.name || doc.title || ""),
     type: isPcb ? "pcb" : "page",
     parts,
+    geometry,
     pin_map: pinMap,
     summary,
 };

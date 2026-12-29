@@ -26,6 +26,7 @@ ACTIONS = {
     "dfm": ("制板规则检查", "fab"), "testplan": ("编制验证矩阵", ""),
     "audit": ("独立证据审查", ""), "shotlist": ("编排工程镜头", ""),
     "timeline": ("生成剪辑时间线", ""), "consult": ("专业研判", ""),
+    "pcb_review": ("复核嘉立创 PCB 快照", "pcb"), "page_review": ("复核嘉立创原理图快照", "page"),
 }
 
 

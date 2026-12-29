@@ -16,23 +16,25 @@ const applied = { wires_added: 0, texts_added: 0, net_flags_added: 0 };
 
 for (const note of args.annotations || []) {
     if (eda.sch_PrimitiveText?.create) {
-        await eda.sch_PrimitiveText.create(note.x || 100, note.y || 100, String(note.text || ""));
+        if (!await eda.sch_PrimitiveText.create(note.x ?? 100, note.y ?? 100, String(note.text || ""))) throw Error("注释写入失败");
         applied.texts_added += 1;
     }
 }
 
 for (const wire of args.wires || []) {
     if (eda.sch_PrimitiveWire?.create) {
-        await eda.sch_PrimitiveWire.create(wire.points, wire.net || undefined);
+        const line = Array.isArray(wire.points[0]) && wire.points.every(p=>p.length===2) ? wire.points.flat() : wire.points;
+        if (!await eda.sch_PrimitiveWire.create(line, wire.net || undefined)) throw Error("导线写入失败");
         applied.wires_added += 1;
     }
 }
 
 for (const flag of args.netFlags || []) {
-    if (eda.sch_PrimitiveNetFlag?.create) {
-        await eda.sch_PrimitiveNetFlag.create(flag.kind || "NetPort", flag.net, flag.x, flag.y, flag.rotation || 0);
-        applied.net_flags_added += 1;
-    }
+    const result = !flag.kind || flag.kind === "NetPort"
+        ? await eda.sch_PrimitiveComponent.createNetPort(flag.direction || "BI", flag.net, flag.x, flag.y, flag.rotation || 0)
+        : await eda.sch_PrimitiveComponent.createNetFlag(flag.kind, flag.net, flag.x, flag.y, flag.rotation || 0);
+    if (!result) throw Error("网络标识写入失败");
+    applied.net_flags_added += 1;
 }
 
 const components = await eda.sch_PrimitiveComponent.getAll("part", false);

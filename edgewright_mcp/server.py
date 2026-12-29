@@ -30,7 +30,9 @@ from edgewright_mcp import AVAILABLE_MODULES, UI_HTML  # noqa: E402
 from edgewright_mcp.align3d import align_coordinate_pairs  # noqa: E402
 from edgewright_mcp.blueprint import check_blueprint  # noqa: E402
 from edgewright_mcp.config import atomic_write_json, load_config, update_config  # noqa: E402
-from edgewright_mcp.lceda_bridge import StdioLcedaBackend, find_lceda_executable  # noqa: E402
+from edgewright_mcp.lceda_bridge import find_lceda_executable  # noqa: E402
+from edgewright_mcp.native import backend as make_backend, operate, exclusive  # noqa: E402
+from edgewright_mcp.team_tools import register as register_team  # noqa: E402
 from edgewright_mcp.ledger import read_ledger, verify_ledger  # noqa: E402
 from edgewright_mcp.transaction import (  # noqa: E402
     apply_pcb_transaction,
@@ -56,6 +58,7 @@ PANE_UI = {
 }
 
 mcp = FastMCP("EdgeWright")
+register_team(mcp)
 
 
 def _reply(summary_text: str, structured: dict[str, Any], *, is_error: bool = False) -> CallToolResult:
@@ -244,7 +247,7 @@ def ew_budget_review(
 @mcp.tool(
     name="ew_lceda_snapshot",
     title="Capture LCEDA Pro Snapshot",
-    description="通过 lceda-pro --mcp stdio 只读采集当前打开的原理图页或 PCB 快照，生成基线指纹并缓存至 .edgewright/last_snapshot.json。",
+    description="通过 嘉立创 CLI（可切换为 --mcp stdio）只读采集当前打开的原理图页或 PCB 快照，生成基线指纹并缓存至 .edgewright/last_snapshot.json。",
     meta=INLINE_UI,
 )
 async def ew_lceda_snapshot(
@@ -252,7 +255,7 @@ async def ew_lceda_snapshot(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
+    backend = make_backend(executable)
     snap = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
     data = _studio_payload(workdir, view="overview")
     text = (
@@ -277,14 +280,8 @@ async def ew_lceda_apply_pcb(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
-    result = await apply_pcb_transaction(
-        backend,
-        workdir,
-        patch,
-        expected_hash=expected_hash,
-        session_id=session_id,
-    )
+    backend = make_backend(executable)
+    result = await operate(backend, workdir, "pcb", session_id, patch=patch, expected=expected_hash)
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
     text = (
         f"PCB 事务已提交 (台账 #{result['ledger_seq']})\n"
@@ -297,7 +294,7 @@ async def ew_lceda_apply_pcb(
 @mcp.tool(
     name="ew_lceda_undo",
     title="Undo Last LCEDA PCB Transaction",
-    description="核对当前画布未被手工改动后，回退最近一次 EdgeWright PCB 事务并校验回读坐标。",
+    description="核对当前画布基线后，回退最近一次可撤销的器件位移并校验坐标。",
     meta=INLINE_UI,
 )
 async def ew_lceda_undo(
@@ -305,8 +302,11 @@ async def ew_lceda_undo(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
-    result = await undo_last_pcb_transaction(backend, workdir, session_id=session_id)
+    backend = make_backend(executable)
+    if not session_id:
+        raise ValueError("必须指定会话")
+    with exclusive("session:" + str(session_id)), exclusive("project:" + str(Path(workdir).resolve())):
+        result = await undo_last_pcb_transaction(backend, workdir, session_id=session_id)
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
     text = f"已回退上一笔 PCB 事务 (台账 #{result['ledger_seq']})，当前哈希: {result['result_hash']}"
     return _reply(text, data)
@@ -361,7 +361,7 @@ async def ew_eda_sync(
     elif use_cached_snapshot and state.get("snapshot"):
         normalized = state["snapshot"]
     else:
-        backend = StdioLcedaBackend(executable=executable)
+        backend = make_backend(executable)
         raw_snap = await capture_snapshot(backend, root, session_id=session_id, persist=True)
         normalized = normalize_eda_payload("lceda", raw_snap)
 
@@ -449,17 +449,16 @@ async def ew_lceda_apply_schematic(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
-    result = await apply_schematic_transaction(
-        backend,
-        workdir,
-        patch,
-        expected_pin_map=expected_pin_map,
-        expected_hash=expected_hash,
-        session_id=session_id,
-    )
+    backend = make_backend(executable)
+    if not session_id:
+        raise ValueError("必须指定会话")
+    with exclusive("session:" + str(session_id)), exclusive("project:" + str(Path(workdir).resolve())):
+        result = await apply_schematic_transaction(
+            backend, workdir, patch, expected_pin_map=expected_pin_map, expected_hash=expected_hash,
+            session_id=session_id,
+        )
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
-    text = f"原理图事务已提交并完成网表回读 (台账 #{result['ledger_seq']})。"
+    text = f"原理图事务已提交，连通性对比详见报告 (台账 #{result['ledger_seq']})。"
     return _reply(text, data)
 
 
@@ -476,7 +475,7 @@ async def ew_lceda_library(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
+    backend = make_backend(executable)
     res = await backend.run_script(
         "library_build.js",
         {"mode": mode, "query": query, "name": footprint_name, "pads": pads or []},
@@ -493,7 +492,7 @@ async def ew_lceda_library(
 @mcp.tool(
     name="ew_lceda_signoff",
     title="Run Native LCEDA ERC/DRC & Ratline Sign-Off",
-    description="调用嘉立创 EDA 原生详细 DRC / ERC 与剩余飞线清零检查，可选触发生产文件导出，并将签收记录写入哈希台账。",
+    description="调用嘉立创 EDA 原生详细 DRC / ERC 与剩余飞线清零检查，将检查记录写入哈希台账。此入口不导出生产文件。",
     meta=INLINE_UI,
 )
 async def ew_lceda_signoff(
@@ -502,8 +501,10 @@ async def ew_lceda_signoff(
     session_id: str | None = None,
     executable: str | None = None,
 ) -> CallToolResult:
-    backend = StdioLcedaBackend(executable=executable)
-    res = await run_native_signoff(backend, workdir, export_files=export_files, session_id=session_id)
+    backend = make_backend(executable)
+    if export_files:
+        raise ValueError("此入口不导出生产文件，请使用嘉立创 CLI")
+    res = await operate(backend, workdir, "check", session_id)
     data = _studio_payload(workdir, view="overview", extra={"signoff_report": res})
     text = (
         f"嘉立创原生终审签收: {'通过 (PASS)' if res['passed'] else '未通过 (FAIL)'} "

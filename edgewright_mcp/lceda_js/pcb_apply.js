@@ -35,10 +35,8 @@ for (const mv of args.moveParts || []) {
     }
 }
 
-const hasGroupTx = Boolean(eda.pcb_Document?.beginCommandGroup);
-if (hasGroupTx) {
-    await eda.pcb_Document.beginCommandGroup("EdgeWright PCB Transaction");
-}
+const group = await eda.pcb_Document.beginCommandGroup("EdgeWright PCB Transaction");
+if (!group?.groupId) throw Error("无法创建原生 PCB 命令组");
 
 const applied = { moved: [], tracks_added: 0, vias_added: 0, pours_rebuilt: false };
 try {
@@ -50,12 +48,12 @@ try {
         };
         if (typeof mv.rotation === "number") update.rotation = mv.rotation;
         if (typeof mv.layer === "number") update.layer = mv.layer;
-        await eda.pcb_PrimitiveComponent.modify(comp.getState_PrimitiveId(), update);
+        if (!await eda.pcb_PrimitiveComponent.modify(comp.getState_PrimitiveId(), update)) throw Error("器件修改失败");
         applied.moved.push(mv.reference);
     }
 
     for (const tr of args.addTracks || []) {
-        await eda.pcb_PrimitiveLine.create(
+        const line = await eda.pcb_PrimitiveLine.create(
             tr.net || "",
             tr.layer || 1,
             tr.x1_mm * MM_TO_MIL,
@@ -65,17 +63,19 @@ try {
             (tr.width_mm || 0.2) * MM_TO_MIL,
             false
         );
+        if (!line?.getState_PrimitiveId()) throw Error("走线写入失败");
         applied.tracks_added += 1;
     }
 
     for (const v of args.addVias || []) {
-        await eda.pcb_PrimitiveVia.create(
+        const via = await eda.pcb_PrimitiveVia.create(
             v.net || "",
             v.x_mm * MM_TO_MIL,
             v.y_mm * MM_TO_MIL,
             (v.hole_mm || 0.3) * MM_TO_MIL,
             (v.diameter_mm || 0.6) * MM_TO_MIL
         );
+        if (!via?.getState_PrimitiveId()) throw Error("过孔写入失败");
         applied.vias_added += 1;
     }
 
@@ -84,13 +84,9 @@ try {
         applied.pours_rebuilt = true;
     }
 
-    if (hasGroupTx && eda.pcb_Document?.commitCommandGroup) {
-        await eda.pcb_Document.commitCommandGroup();
-    }
+    if (!await eda.pcb_Document.commitCommandGroup(group.groupId)) throw Error("原生命令组提交失败");
 } catch (err) {
-    if (hasGroupTx && eda.pcb_Document?.rollbackCommandGroup) {
-        try { await eda.pcb_Document.rollbackCommandGroup(); } catch (_) {}
-    }
+    if (!await eda.pcb_Document.rollbackCommandGroup(group.groupId)) throw Error("原生回退失败，请重新读取当前设计 · " + err);
     throw err;
 }
 

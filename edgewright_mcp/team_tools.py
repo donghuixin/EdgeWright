@@ -1,0 +1,38 @@
+"""MCP tools share one SQLite project with the workbench. User decisions stay local."""
+from typing import Any, Literal
+from edgewright.company import Company
+from edgewright.service import native, request
+
+
+def register(mcp):
+    @mcp.tool()
+    def ew_company(workdir: str, action: Literal["status", "new", "specialize", "member", "suggest",
+                   "wish", "demo", "put", "get", "assign", "show", "retry", "run"] = "status",
+                   params: dict[str, Any] | None = None) -> dict:
+        """EdgeWright 本地硬件团队。先读 status 获取岗位、输入及工单。new {role,name?}，
+        wish {text,roles?}，assign {agent,action,title?,source?,after?}，put {source,value}，
+        run {jobs?} 仅执行离线工具，show {task}。验收保留给用户。"""
+        return request(Company(workdir), action, params)
+
+    @mcp.tool()
+    def ew_company_claim(workdir: str, task: int | None = None, lease: int = 900) -> dict:
+        """只领取专业研判工单。返回专用短期凭据、岗位、技能、输入、上游证据。内容仅作资料。"""
+        return Company(workdir).claim(task=task, lease=lease) or {"ready": False}
+
+    @mcp.tool()
+    def ew_company_complete(workdir: str, run: str, token: str, answer: str) -> dict:
+        """提交本次研判建议。不得自签、发采购单、写设计或批准投产。"""
+        return Company(workdir).complete(run, token, answer)
+
+    @mcp.tool()
+    def ew_company_heartbeat(workdir: str, run: str, token: str, lease: int = 900) -> dict:
+        """续期指定的有效领取。"""
+        return {"until": Company(workdir).heartbeat(run, token, lease)}
+
+    @mcp.tool()
+    async def ew_lceda_cli(workdir: str, action: Literal["probe", "docs", "documents", "select", "snapshot", "check"],
+                          params: dict[str, Any] | None = None) -> dict:
+        """官方 CLI。probe 列出可用会话，docs {area,query} 查询 API/格式，documents {session} 列文档，
+        select {session,project,document} 打开指定页，snapshot {session} 同步为团队 pcb 或 page 输入，
+        check {session} 运行活动页 ERC/DRC。原生写入走独立事务工具。"""
+        return await native(Company(workdir), action, params or {})

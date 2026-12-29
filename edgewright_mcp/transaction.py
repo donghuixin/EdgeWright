@@ -9,6 +9,7 @@ from typing import Any
 
 from edgewright_mcp.config import atomic_write_json, load_config
 from edgewright_mcp.lceda_bridge import LcedaBackend
+from edgewright_mcp.readback import differences, validate
 from edgewright_mcp.ledger import (
     append_ledger,
     canonical_sha256,
@@ -34,6 +35,7 @@ def snapshot_fingerprint(snapshot: dict[str, Any]) -> str:
         "parts": snapshot.get("parts"),
         "pin_map": snapshot.get("pin_map", {}),
         "summary": snapshot.get("summary", {}),
+        "geometry": snapshot.get("geometry", {}),
     }
     return canonical_sha256(core)[:24]
 
@@ -100,6 +102,10 @@ async def apply_pcb_transaction(
         raise PermissionError("当前处于只读复核模式 (review_only=True)，禁止写入画布。")
 
     before = await capture_snapshot(backend, workdir, session_id=session_id, persist=False)
+    if getattr(backend, "native", False):
+        if not expected_hash:
+            raise ValueError("原生 PCB 写入必须提供已读取的基线指纹")
+        validate(patch, "pcb")
     if before.get("type") != "pcb":
         raise ValueError("当前活动文档不是 PCB，请先切换到目标 PCB 页。")
 
@@ -127,6 +133,8 @@ async def apply_pcb_transaction(
     inverse_moves: list[dict[str, Any]] = []
     for mv in move_requests:
         ref = mv["reference"]
+        if sum(1 for p in before["parts"] if p["reference"] == ref) > 1:
+            raise ValueError(f"目标位号重复 {ref}")
         if ref not in parts_by_ref:
             raise ValueError(f"目标位号 {ref} 不在当前 PCB 中。")
         if ref in locked_refs:
@@ -180,6 +188,8 @@ async def apply_pcb_transaction(
     after = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
     post_hash = after["snapshot_hash"]
 
+    if getattr(backend, "native", False):
+        drifts.extend(differences(before, after, patch))
     if drifts:
         append_ledger(
             workdir,
@@ -192,7 +202,7 @@ async def apply_pcb_transaction(
         )
         raise RuntimeError("PCB 写入后回读坐标不匹配: " + "; ".join(drifts))
 
-    if inverse_moves:
+    if inverse_moves and not (patch.get("add_tracks") or patch.get("add_vias")):
         push_undo_checkpoint(
             workdir,
             {
@@ -201,6 +211,7 @@ async def apply_pcb_transaction(
                 "pre_hash": base_hash,
                 "post_hash": post_hash,
                 "inverse_moves": inverse_moves,
+                "rebuild_copper": bool(patch.get("rebuild_copper")),
             },
         )
 
@@ -232,11 +243,11 @@ async def undo_last_pcb_transaction(
     if cfg["review_only"]:
         raise PermissionError("当前处于只读复核模式 (review_only=True)，禁止执行回退写入。")
 
+    current = await capture_snapshot(backend, workdir, session_id=session_id, persist=False)
     checkpoint = pop_undo_checkpoint(workdir)
     if checkpoint is None:
         raise ValueError("没有可回退的事务记录。")
 
-    current = await capture_snapshot(backend, workdir, session_id=session_id, persist=False)
     if current["snapshot_hash"] != checkpoint["post_hash"]:
         # Restore checkpoint so user doesn't lose undo metadata, but refuse clobbering manual edits.
         push_undo_checkpoint(workdir, checkpoint)
@@ -251,10 +262,22 @@ async def undo_last_pcb_transaction(
         "moveParts": checkpoint["inverse_moves"],
         "addTracks": [],
         "addVias": [],
-        "rebuildCopper": False,
+        "rebuildCopper": checkpoint.get("rebuild_copper", False),
     }
-    exec_res = await backend.run_script("pcb_apply.js", invoke_args, session_id=session_id)
-    after = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
+    try:
+        exec_res = await backend.run_script("pcb_apply.js", invoke_args, session_id=session_id)
+        after = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
+    except Exception:
+        push_undo_checkpoint(workdir, checkpoint)
+        raise
+    by_ref = {p["reference"]: p for p in after["parts"]}
+    for original in checkpoint["inverse_moves"]:
+        p = by_ref.get(original["reference"])
+        if not p or any(abs(original[k] - p[k]) > POSITION_TOLERANCE_MM for k in ("x_mm", "y_mm")) or (
+            original["layer"] != p.get("layer", 1) or abs(math.remainder(original["rotation"]-p.get("rotation", 0), 360)) > .01):
+            raise RuntimeError("回退后器件位置、层或角度不匹配")
+    if not checkpoint.get("rebuild_copper") and after["snapshot_hash"] != checkpoint["pre_hash"]:
+        raise RuntimeError("回退后的设计与原始快照不一致，请人工核对")
     entry = append_ledger(
         workdir,
         action="pcb_undo",
@@ -288,6 +311,10 @@ async def apply_schematic_transaction(
         raise PermissionError("当前处于只读复核模式 (review_only=True)，禁止写入原理图画布。")
 
     before = await capture_snapshot(backend, workdir, session_id=session_id, persist=False)
+    if getattr(backend, "native", False):
+        if not expected_hash:
+            raise ValueError("原生原理图写入必须提供已读取的基线指纹")
+        validate(patch, "page")
     if before.get("type") != "page":
         raise ValueError("当前活动文档不是原理图页，请先切换到目标原理图页。")
 
@@ -317,6 +344,13 @@ async def apply_schematic_transaction(
     after = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
     post_hash = after["snapshot_hash"]
 
+    if getattr(backend, "native", False):
+        drift = differences(before, after, patch)
+        if drift:
+            append_ledger(workdir, action="sch_apply", target=f"{before['project']}/{before['document']}",
+                          status="readback_drift", baseline_hash=base_hash, result_hash=post_hash,
+                          summary={"drifts": drift})
+            raise RuntimeError("原理图已写入，回读不一致，请检查画布 · " + ", ".join(drift))
     connectivity_report = None
     if expected_pin_map:
         connectivity_report = compare_pin_connectivity(expected_pin_map, exec_res.get("pin_map", {}))
@@ -363,23 +397,30 @@ async def run_native_signoff(
 ) -> dict[str, Any]:
     """Execute native LCEDA ERC/DRC + unrouted ratline check and record sign-off verdict in ledger."""
     snap = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
-    fab = await backend.run_script("export_fab.js", {"exportFiles": export_files}, session_id=session_id)
+    fab = await backend.run_script("export_fab.js", {"exportFiles": export_files,
+        "expectedProject": snap["project"], "expectedDocument": snap["document"]}, session_id=session_id)
+    if (fab.get("project"), fab.get("document")) != (snap["project"], snap["document"]):
+        raise ValueError("工程或文档已变化，检查结果无效")
 
     doc_type = fab.get("type", snap.get("type"))
     if doc_type == "page":
-        erc_ok = fab.get("native_erc_passed") is not False
+        erc_ok = fab.get("native_erc_passed") is True
         passed = erc_ok
         summary = {"type": "page", "native_erc_passed": fab.get("native_erc_passed")}
     else:
-        ratlines = int(fab.get("ratline_count", 0))
+        ratlines = fab.get("ratline_count")
         drc_obj = fab.get("drc")
         if isinstance(drc_obj, dict) and "error_count" in drc_obj:
             drc_errors = int(drc_obj["error_count"])
         elif isinstance(drc_obj, bool):
             drc_errors = 0 if drc_obj else 1
+        elif isinstance(drc_obj, dict) and "totalCount" in drc_obj:
+            drc_errors = drc_obj["totalCount"]
         else:
-            drc_errors = 0
-        passed = (ratlines == 0 and drc_errors == 0)
+            drc_errors = None
+        valid = not isinstance(drc_obj, dict) or (
+            drc_obj.get("state", "passed") == "passed" and drc_obj.get("failedItems", 0) == 0)
+        passed = (valid and type(ratlines) is int and type(drc_errors) is int and ratlines == 0 and drc_errors == 0)
         summary = {
             "type": "pcb",
             "drc_error_count": drc_errors,

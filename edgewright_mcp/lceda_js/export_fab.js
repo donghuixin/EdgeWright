@@ -5,6 +5,9 @@ if (!doc?.uuid || !doc.parentProjectUuid || ![1, 3].includes(doc.documentType)) 
     throw new Error("Open the target schematic or PCB document before running checks.");
 }
 
+if (args.expectedProject && (args.expectedProject !== doc.parentProjectUuid || args.expectedDocument !== doc.uuid)) {
+    throw Error("检查过程中工程已切换");
+}
 const isPcb = doc.documentType === 3;
 if (!isPcb) {
     const ok = eda.sch_Drc?.check ? await eda.sch_Drc.check(false, false) : null;
@@ -23,17 +26,17 @@ if (eda.pcb_Drc?.checkDetailed) {
     drcResult = await eda.pcb_Drc.check(false, false);
 }
 
-if (eda.pcb_Drc?.startCalculatingRatline) {
-    try { await eda.pcb_Drc.startCalculatingRatline(); } catch (_) {}
-}
-const ratlines = (await eda.pcb_Drc?.getRatlines?.()) || [];
+await eda.pcb_Document.startCalculatingRatline();
+const result = await eda.pcb_Document.getRatlines();
+const ratlines = Array.isArray(result) ? result : result.items;
+const count = Array.isArray(result) ? result.length : result.total ?? (result.hasMore ? null : ratlines?.length ?? null);
 
 return {
     project: doc.parentProjectUuid,
     document: doc.uuid,
     type: "pcb",
     drc: drcResult,
-    ratline_count: Array.isArray(ratlines) ? ratlines.length : 0,
+    ratline_count: count,
     ratlines: Array.isArray(ratlines) ? ratlines.slice(0, 50) : [],
     export_requested: Boolean(args.exportFiles),
 };

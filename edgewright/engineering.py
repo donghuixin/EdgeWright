@@ -18,7 +18,7 @@ from modules.power_analog.pinout_verify import cross_check_pinout, parse_pin_tab
 from modules.power_analog.spice_check import run_spice_verification
 from scripts.design_review import review
 
-from .catalog import ROOT, clean, digest
+from .catalog import ROOT, clean
 
 
 def output(data, summary, verdict="info"):
@@ -80,6 +80,31 @@ def execute(packet, workdir):
     action = packet["task"]["action"]
     d = next(iter(packet["inputs"].values()), {})
     prev = packet["upstream"]
+    if action in ("pcb_review", "page_review"):
+        from collections import Counter
+        from edgewright_mcp.transaction import snapshot_fingerprint
+        if d["snapshot_hash"] != snapshot_fingerprint(d) or action != d["type"] + "_review":
+            raise ValueError("快照指纹或文档类型不匹配")
+        refs = Counter(p["reference"] for p in d["parts"])
+        summary = d["summary"]
+        duplicates = [r for r in refs if not r or refs[r] > 1]
+        result = dict(project=d["project"], document=d["document"], baseline=d["snapshot_hash"],
+                      summary=summary, duplicate_or_missing=duplicates,
+                      locked=[p["reference"] for p in d["parts"] if p.get("locked")])
+        verdict = "block" if duplicates or summary.get("pin_read_errors") else "review"
+        if action == "pcb_review":
+            lengths = Counter()
+            for tr in d["geometry"]["tracks"]:
+                if tr.get("net"):
+                    lengths[tr["net"]] += math.hypot(tr["x2_mm"]-tr["x1_mm"], tr["y2_mm"]-tr["y1_mm"])
+            result["straight_mm_by_net"] = {k: round(v, 4) for k, v in lengths.items()}
+            result["scope"] = "仅统计有网名的直线段，不计弧线和过孔，不含阻抗或时序签核"
+            if summary.get("ratline_count"):
+                verdict = "block"
+            return output(result, f"{len(d['parts'])} 个器件 · {len(lengths)} 个直线网络 · {summary.get('ratline_count')} 根飞线", verdict)
+        result["wire_nets"] = dict(Counter(p.get("net") or "(无名)" for p in d["geometry"]["wires"]))
+        result["pin_count"] = len(d["pin_map"])
+        return output(result, f"{len(d['parts'])} 个器件 · {summary['wire_count']} 组导线 · 待 ERC 复核", verdict)
     if action == "requirements":
         text = clean(d["wish"], 8000)
         values = re.findall(r"\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?){0,2}\s*"

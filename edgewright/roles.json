@@ -40,7 +40,7 @@
     "team": "电子",
     "aliases": ["原理图", "sch"],
     "skills": ["schematic-capture", "ew-power-analog"],
-    "tools": ["blueprint", "mating", "interfaces"],
+    "tools": ["blueprint", "mating", "interfaces", "page_review"],
     "mission": "检查全部功能页、器件分部、引脚与电源域，逐针核对连接。",
     "check": "区分静态电气检查和原生 ERC，交付问题网络及位号。"
   },
@@ -94,7 +94,7 @@
     "team": "PCB",
     "aliases": ["layout工程师", "layout engineer", "布局", "布局工程师", "pcb布局工程师", "pcb"],
     "skills": ["mainboard-pcb", "ew-power-analog", "ew-highspeed"],
-    "tools": ["place", "fit", "corridor"],
+    "tools": ["place", "fit", "corridor", "pcb_review"],
     "mission": "按机械包络规划连接器、主器件与阻容，逐个核对所有位号。",
     "check": "列出未落位、越界、冲突、锁定件变化，输出可核查的坐标。"
   },
@@ -103,7 +103,7 @@
     "team": "PCB",
     "aliases": ["布线", "布线工程师", "route", "pcb布线工程师"],
     "skills": ["mainboard-pcb", "ew-highspeed"],
-    "tools": ["route", "corridor"],
+    "tools": ["route", "corridor", "pcb_review"],
     "mission": "按叠层与端点顺序规划扇出、差分、等长和回流。",
     "check": "列明过孔预算和参考面，标注尚未完成的全网布通检查。"
   },

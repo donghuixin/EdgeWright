@@ -19,9 +19,10 @@ class LcedaBackend(Protocol):
 
 
 def find_lceda_executable(explicit: str | None = None) -> str | None:
+    explicit = explicit or os.environ.get("EDGEWRIGHT_LCEDA_EXE")
     if explicit:
         path = Path(explicit)
-        return str(path) if path.is_file() else shutil.which(explicit)
+        return str(path.resolve()) if path.is_file() else shutil.which(explicit)
     found = shutil.which("lceda-pro") or shutil.which("LCEDA-Pro")
     if found:
         return found
@@ -32,6 +33,12 @@ def find_lceda_executable(explicit: str | None = None) -> str | None:
     local_app = os.environ.get("LOCALAPPDATA")
     if local_app:
         candidates.append(Path(local_app) / "Programs" / "lceda-pro" / "lceda-pro.exe")
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), "E:/Program Files", "D:/Program Files",
+                     "C:/Program Files", "E:/tools", "D:/tools"):
+            if base:
+                for name in ("lceda-pro", "LCEDA-Pro", "EasyEDA-Pro"):
+                    candidates.append(Path(base) / name / (name + ".exe"))
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -39,6 +46,8 @@ def find_lceda_executable(explicit: str | None = None) -> str | None:
 
 
 def build_invoke_code(script_name: str, args: dict[str, Any] | None = None) -> str:
+    if Path(script_name).name != script_name or not script_name.endswith(".js"):
+        raise ValueError("仅允许内置脚本")
     script_path = JS_DIR / script_name
     if not script_path.is_file():
         raise FileNotFoundError(f"LCEDA script not found: {script_path}")
@@ -62,6 +71,8 @@ def _unwrap_lceda(value: Any) -> dict[str, Any]:
 
 class StdioLcedaBackend:
     """Connects to a live LCEDA Pro desktop instance via `lceda-pro --mcp stdio`."""
+
+    native = True
 
     def __init__(self, executable: str | None = None, timeout_s: float = 45.0):
         self.executable = find_lceda_executable(executable)
@@ -103,6 +114,8 @@ class StdioLcedaBackend:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
+        if script_name == "export_fab.js" and (args or {}).get("exportFiles"):
+            raise ValueError("该入口不执行制造文件导出，请使用官方 CLI")
         code = build_invoke_code(script_name, args)
         params = StdioServerParameters(command=self.executable, args=["--mcp", "stdio"])
         async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as client:
@@ -268,6 +281,7 @@ class InMemoryLcedaBackend:
                 "project": self.project,
                 "document": self.document,
                 "type": self.doc_type,
+                "native_erc_passed": not self.drc_errors,
                 "drc": {"error_count": len(self.drc_errors), "errors": deepcopy(self.drc_errors)},
                 "ratline_count": len(self.ratlines),
                 "ratlines": deepcopy(self.ratlines),
