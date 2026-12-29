@@ -1,0 +1,19 @@
+{
+  "project": "synthetic-wearable",
+  "document": "radio-demo",
+  "type": "pcb",
+  "parts": [
+    {
+      "reference": "U1",
+      "value": "BLE radio",
+      "x_mm": 5.0,
+      "y_mm": 10.1,
+      "rotation": 0,
+      "fields": {
+        "tx_dbm": "0",
+        "radio_frequency_mhz": "2440",
+        "sensitivity_dbm": "-95"
+      }
+    }
+  ]
+}
