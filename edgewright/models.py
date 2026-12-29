@@ -17,7 +17,7 @@ DEFAULTS = {
     "anthropic": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta", "GEMINI_API_KEY"),
 }
-RESERVED = {"host", "codex", "bound", "local"}
+RESERVED = {"host", "codex", "bound", "local", "human"}
 
 
 def path():
@@ -32,11 +32,22 @@ def path():
     return config
 
 
-def validate(profile, provider, model, base_url=None, key_env=None, timeout=120):
+def validate(
+    profile,
+    provider,
+    model,
+    base_url=None,
+    key_env=None,
+    timeout=120,
+    input_per_million=None,
+    output_per_million=None,
+    currency="USD",
+):
     from .transport import validate_base_url
+    from .usage import pricing
 
     if key(profile) in RESERVED:
-        raise ValueError("host、codex、local、bound 为保留名称")
+        raise ValueError("host、codex、local、bound、human 为保留名称")
     if provider not in DEFAULTS:
         raise ValueError("未知 API 协议")
     default, env = DEFAULTS[provider]
@@ -63,6 +74,7 @@ def validate(profile, provider, model, base_url=None, key_env=None, timeout=120)
         "base_url": endpoint,
         "key_env": key_env,
         "timeout": timeout,
+        **pricing(input_per_million, output_per_million, currency),
     }
 
 
@@ -80,9 +92,29 @@ def profiles():
 
 
 def add(
-    profile, provider, model, *, base_url=None, key_env=None, timeout=120, replace=False
+    profile,
+    provider,
+    model,
+    *,
+    base_url=None,
+    key_env=None,
+    timeout=120,
+    replace=False,
+    input_per_million=None,
+    output_per_million=None,
+    currency="USD",
 ):
-    row = validate(profile, provider, model, base_url, key_env, timeout)
+    row = validate(
+        profile,
+        provider,
+        model,
+        base_url,
+        key_env,
+        timeout,
+        input_per_million,
+        output_per_million,
+        currency,
+    )
     items = profiles()
     if profile in items and not replace:
         raise ValueError("配置名已存在，修改请显式使用 --replace")

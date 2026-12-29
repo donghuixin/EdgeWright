@@ -2,8 +2,8 @@
 
 import hashlib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = json.loads(Path(__file__).with_name("roles.json").read_text("utf8"))
@@ -18,6 +18,8 @@ for pattern in (
 
 # title, default input key. Empty keys consume only predecessor evidence.
 ACTIONS = {
+    "charter": ("总架构师 · 研发分工与缺项", "charter"),
+    "select_parts": ("元器件候选选型", "selection"),
     "requirements": ("提取需求与约束", "brief"),
     "budget": ("联合设计预算", "design"),
     "interfaces": ("接口与网络清单", "board"),
@@ -50,7 +52,9 @@ ACTIONS = {
 
 
 def encode(data):
-    return json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return json.dumps(
+        data, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+    )
 
 
 def digest(data):
@@ -58,7 +62,12 @@ def digest(data):
 
 
 def clean(value, limit=200):
-    if not isinstance(value, str) or not value.strip() or len(value) > limit or "\0" in value:
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > limit
+        or "\0" in value
+    ):
         raise ValueError(f"请输入 1 至 {limit} 个有效字符")
     return value.strip()
 
@@ -66,16 +75,25 @@ def clean(value, limit=200):
 def key(value):
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,55}", value or ""):
         raise ValueError("标识符须以小写字母开头，仅用小写字母、数字、短横线或下划线")
-    if value in {"ceo", "owner", "boss", "gm", "con", "prn", "aux", "nul"} or re.fullmatch(
-        r"(com|lpt)\d", value
-    ):
+    if value in {
+        "ceo",
+        "owner",
+        "boss",
+        "gm",
+        "con",
+        "prn",
+        "aux",
+        "nul",
+    } or re.fullmatch(r"(com|lpt)\d", value):
         raise ValueError("保留名称")
     return value
 
 
 def find_role(roles, name):
     for code, spec in roles.items():
-        if clean(name).casefold() in [s.casefold() for s in (code, spec["title"], *spec["aliases"])]:
+        if clean(name).casefold() in [
+            s.casefold() for s in (code, spec["title"], *spec["aliases"])
+        ]:
             return code
     raise ValueError(f"未知岗位 {name}")
 

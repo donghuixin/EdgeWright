@@ -1,6 +1,8 @@
-# EdgeWright 硬件一人公司
+# EdgeWright 硬件研发工作台
 
-你是唯一的总经理和 CEO。按项目招聘、派发工单、验收、退回。软件记录输入、前置交付、操作、版本和负责人。每名工程师有独立身份、岗位、默认 Skill、工作记忆与限时执行凭据。项目之间采用独立数据库。原有单项工具、技能目录和 MCP Studio 继续保留。
+你定义目标、确认分工并验收交付。总架构师按现有输入安排人手，缺少的依据保留在工单里。软件记录输入、前置交付、操作、版本和负责人。每名工程师有独立身份、岗位、默认 Skill、工作记忆与限时执行凭据。项目之间采用独立数据库。原有单项工具、技能目录和 MCP Studio 继续保留。
+
+建议先读[总架构师分工教程](architect.md)，再看[各岗位的输入与交付](engineering-roles.md)。只想挑器件时，可以先跑[元器件选型示例](selection.md)。完整项目还可配置[协作、改派、定时运行](collaboration.md)、[模型额度](usage.md)、[远程节点和移动审批](remote.md)。[系统架构](plan.md)和[版本升级](release.md)供维护者使用。
 
 ## 三分钟上手
 
@@ -41,17 +43,17 @@ python -m edgewright resume layout-2 -w ./watch
 
 | 方向 | 岗位 | 交付 |
 |---|---|---|
-| 产品 | 产品经理、系统架构师 | 需求量值、缺项、跨域预算和变更 |
+| 产品 | 产品经理、总架构师 | 需求量值、缺项、跨域预算和变更 |
 | 电气 | 元器件、封装、原理图、电源、模拟、射频 | 引脚比对、焊盘、连通、降额、滤波、链路 |
 | 机械 | 结构、装配 | 板框、禁布区、二维干涉与三维锚点残差 |
 | 电路板 | PCB 布局、PCB 布线、柔性板 | 摆件、走线组、通道与跨板配合 |
 | 验证与软件 | 仿真、嵌入式、固件 | 负载阶跃、引脚分配、固件源文件 |
-| 供应与质量 | 采购、制造、测试、独立评审 | 物料与旋转检查、DFM、验证矩阵、阻断清单 |
+| 打样与质量 | 物料与贴装、制造、测试、独立评审 | 物料与旋转检查、DFM、验证矩阵、阻断清单 |
 | 内容 | 录屏、剪辑 | 基于交付的镜头清单与帧时间线，真实录制和渲染继续使用对应 Skill |
 
 ### 查看工程师的计算结果
 
-打开本地工单可查看方法、输出、限制和结果概览。结构工程师展示板框以及禁布区，仿真工程师展示结果中已有的波形，采购工程师核对物料与贴片数据。长表格与密集图形只预览部分内容，可用 `show` 或导出的原始结果复核全量数据。布局复核、固件文件和时间线分别需要布局提案、引脚分配和镜头清单作为直接前置工单。
+打开本地工单可查看方法、输出、限制和结果概览。结构工程师展示板框以及禁布区，仿真工程师展示结果中已有的波形，物料与贴装工程师核对物料与贴片数据。长表格与密集图形只预览部分内容，可用 `show` 或导出的原始结果复核全量数据。布局复核、固件文件和时间线分别需要布局提案、引脚分配和镜头清单作为直接前置工单。
 
 [查看带五个禁布区的结构工单](solver-report.png) · [岗位能力](../../edgewright/roles.json) · [各计算方法的边界](../../edgewright/solver_catalog.py)
 
@@ -131,10 +133,10 @@ python -m edgewright serve --open -w ./real-board
 
 从 [桌面 MCP 接入](desktop.md) 或 [按成员配置模型 API](models.md) 选择一种起点。`new layout --profile lab` 给新成员选择已注册的 `lab` 配置。`bind layout host` 让已有成员回到宿主模式。使用和项目相同的 `-w` 路径。
 
-- **本地工具**由 22 岗共享，包括求解器、规则检查与生成器。查看 [27 项工具的方法、输出和适用范围](../../edgewright/solver_catalog.py)。工作台的普通运行按钮只执行本地工单。
+- **本地工具**由 22 岗共享，包括求解器、规则检查与生成器。查看 [29 项工具的方法、输出和适用范围](../../edgewright/solver_catalog.py)。工作台的普通运行按钮只执行本地工单。
 - **按绑定调用模型**可用 `run --model bound --max-turns 1`。工作台用 `serve --enable-models --open` 启动，然后打开具体研判单，确认单次调用。返回值仍需复核。
 
-- **宿主领取**。MCP 通过 `ew_company` 执行 status、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 只领取绑定 `host` 的就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。
+- **宿主领取**。MCP 通过 `ew_company` 执行 status、architect、staff、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 只领取绑定 `host` 的就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。
 - **按需调用 Codex**。本机需有已登录且支持所用参数的原生 Codex CLI。`run --model codex --max-turns 1` 额外允许调用一次模型，兼容默认 `host` 和显式 `codex` 工单，或 `serve --enable-codex --open` 后在指定工单里逐次授权。会把对应工作包发给模型服务并消耗额度，先检查内容能否离开本机。独立临时目录、只读沙箱、关闭子代理，模型返回始终进入待复核。运行失败后查看工单再决定是否重试。
 - **结构化交接**。可提交 `{"advice":"依据与缺项","proposal":{"source":"board","value":{...}}}`。只有用户在 UI 检查差异、选择采用，或执行 `adopt ID --expected RUN_ID --previous 当前输入摘要`，才更新输入。出现旧版本冲突时重新读取。采用提案不会写 EDA、购买物料或触发发布。
 

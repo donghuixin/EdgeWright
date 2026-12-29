@@ -24,6 +24,8 @@ STATIC = Path(__file__).with_name("studio")
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/studio.css": ("studio.css", "text/css"),
+    "/collab.css": ("collab.css", "text/css"),
+    "/collab.js": ("collab.js", "text/javascript"),
     "/report.css": ("report.css", "text/css"),
     "/report.js": ("report.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),

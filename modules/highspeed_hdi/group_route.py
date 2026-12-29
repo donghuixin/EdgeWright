@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .fab_dfm import trace_conflicts
 
 # Outer dielectric height (h_mm), copper thickness (t_mm, 1oz=0.035mm), and Dk (er)
 STACKUPS: dict[str, dict[str, float]] = {
@@ -23,7 +24,7 @@ def microstrip_impedance(width_mm: float, gap_mm: float, stackup: str = "lceda_4
     h = st["h_mm"]
     t = st["t_mm"]
     er = st["er"]
-    if width_mm <= 0 or gap_mm <= 0:
+    if not all(math.isfinite(x) and x > 0 for x in (width_mm, gap_mm)):
         raise ValueError("width_mm and gap_mm must be positive")
 
     weff = width_mm + (t / math.pi) * math.log(1.0 + (4.0 * math.e * h) / (t * (1.0 / math.tanh(math.sqrt(6.517 * width_mm / h))) ** 2))
@@ -47,7 +48,7 @@ def generate_group_routing(
 ) -> dict[str, Any]:
     """
     Generate synchronized co-layer 45° lane tracks, optional grid-aligned escape fanout vias,
-    and concentrated single-zone serpentine length compensation (HDR-06, HDR-07, HDR-09).
+    and a serpentine compensation proposal. No extra length is actually routed.
 
     spec format:
       {
@@ -98,7 +99,15 @@ def generate_group_routing(
 
     # 2. Synchronized 45° elbow parallel lane routing (HDR-07)
     lanes = spec.get("lanes") or []
-    for idx, lane in enumerate(lanes):
+    # Each 45° bend needs pitch * sqrt(2) separation of its line intercepts.
+    # Advance the outer lane's elbow by the excess, rounded up to the output grid.
+    step = math.ceil(pitch * (math.sqrt(2) - 1) * 10000) / 10000
+    offsets = []
+    for axis in (0, 1):
+        starts = sorted({float(lane["start"][axis]) for lane in lanes})
+        offsets.append({pos: i * step - round((len(starts) - 1) * step / 2, 4)
+                        for i, pos in enumerate(starts)})
+    for lane in lanes:
         net = str(lane["net"])
         sx, sy = float(lane["start"][0]), float(lane["start"][1])
         ex, ey = float(lane["end"][0]), float(lane["end"][1])
@@ -108,11 +117,12 @@ def generate_group_routing(
         sign_x = 1.0 if dx >= 0 else -1.0
         sign_y = 1.0 if dy >= 0 else -1.0
 
-        # Place 45-deg transition synchronously shifted by lane index so parallel spacing stays uniform
-        lead = max(0.0, (abs(dx) - diag) * 0.5 + (idx - (len(lanes) - 1) / 2.0) * pitch * 0.4142 * sign_x)
-        lead = min(max(0.0, abs(dx) - diag), lead)
-
-        p1 = (round(sx + sign_x * lead, 4), round(sy, 4))
+        horizontal = abs(dx) >= abs(dy)
+        span = abs(abs(dx) - abs(dy))
+        shift = sign_y * offsets[1][sy] if horizontal else sign_x * offsets[0][sx]
+        lead = min(span, max(0.0, round(span / 2, 4) - shift))
+        p1 = (round(sx + (sign_x * lead if horizontal else 0), 4),
+              round(sy + (0 if horizontal else sign_y * lead), 4))
         p2 = (round(p1[0] + sign_x * diag, 4), round(p1[1] + sign_y * diag, 4))
         pts = [(sx, sy), p1, p2, (ex, ey)]
 
@@ -135,7 +145,7 @@ def generate_group_routing(
                 total_len += seg_len
         lane_lengths[net] = round(total_len, 4)
 
-    # 3. Concentrated serpentine length compensation in one open span (HDR-09)
+    # 3. Plan only. Keep the legacy projected tuned_delay_ps separate from routed delay.
     tuning_summary: dict[str, Any] = {}
     target_len = spec.get("tune_target_length_mm")
     if target_len is not None:
@@ -144,6 +154,7 @@ def generate_group_routing(
             net = str(lane["net"])
             cur = lane_lengths[net]
             deficit = t_goal - cur
+            actual = round(cur * imp["delay_ps_per_mm"], 2)
             if deficit > 0.05:
                 # 3*pitch spacing rule between serpentine legs to limit self-coupling
                 leg_step = max(3.0 * width_mm, pitch * 2.0)
@@ -156,7 +167,7 @@ def generate_group_routing(
                     "cycles": cycles,
                     "amplitude_mm": amp,
                     "leg_pitch_mm": round(leg_step, 4),
-                    "tuned_delay_ps": round(t_goal * imp["delay_ps_per_mm"], 2),
+                    "tuned_delay_ps": round((cur + 2.0 * cycles * amp) * imp["delay_ps_per_mm"], 2),
                 }
             else:
                 tuning_summary[net] = {
@@ -164,13 +175,16 @@ def generate_group_routing(
                     "target_length_mm": t_goal,
                     "added_mm": 0.0,
                     "cycles": 0,
-                    "tuned_delay_ps": round(cur * imp["delay_ps_per_mm"], 2),
+                    "tuned_delay_ps": actual,
                 }
+            tuning_summary[net].update(routed_delay_ps=actual, compensation_applied=False,
+                                       target_met=abs(deficit) <= 0.05, tolerance_mm=0.05)
 
     return {
         "stackup": stackup,
         "impedance": imp,
         "tracks": tracks,
+        "clearance_violations": list(trace_conflicts(tracks, gap_mm)),
         "vias": vias,
         "lane_lengths_mm": lane_lengths,
         "serpentine_tuning": tuning_summary,

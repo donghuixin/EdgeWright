@@ -9,12 +9,12 @@
     "check": "逐条核对客户原文，标出假设和待确认的冲突。"
   },
   "architect": {
-    "title": "系统架构师",
+    "title": "总架构师",
     "team": "产品",
-    "aliases": ["架构师", "architecture"],
+    "aliases": ["架构师", "系统架构师", "architecture", "总工"],
     "skills": ["edgewright", "concept-sketch"],
-    "tools": ["budget", "interfaces"],
-    "mission": "核对接口、功耗、无线、模拟链路与装配的联合预算。",
+    "tools": ["charter", "budget", "interfaces"],
+    "mission": "规划首板研发范围、岗位合拆和交接，核对接口、功耗、无线、模拟链路与装配的联合预算。",
     "check": "比较基准版本，列出全部超限项及需要的实测。"
   },
   "components": {
@@ -22,7 +22,7 @@
     "team": "电子",
     "aliases": ["元器件", "选型", "parts"],
     "skills": ["schematic-capture", "ew-power-analog"],
-    "tools": ["pinout", "derating"],
+    "tools": ["select_parts", "pinout", "derating"],
     "mission": "比对手册和图示引脚，审核器件边界、生命周期与替代风险。",
     "check": "提交器件型号、引脚差异、缺失证据和降额判断。"
   },
@@ -144,9 +144,9 @@
     "check": "核对输出与上游引脚对应关系，区分生成、编译与实板测试。"
   },
   "sourcing": {
-    "title": "采购工程师",
-    "team": "供应链",
-    "aliases": ["采购", "bom", "供应链", "采购经理"],
+    "title": "物料与贴装工程师",
+    "team": "电子",
+    "aliases": ["采购", "采购工程师", "bom", "供应链", "采购经理", "物料工程师"],
     "skills": ["ew-embedded", "schematic-capture"],
     "tools": ["bom"],
     "mission": "核对 BOM、物料归并和 CPL 风险，明确缺失的库存与报价依据。",
@@ -154,7 +154,7 @@
   },
   "manufacturing": {
     "title": "制造工程师",
-    "team": "供应链",
+    "team": "电子",
     "aliases": ["制造", "dfm", "npi", "生产工程师"],
     "skills": ["ew-highspeed", "ew-embedded"],
     "tools": ["dfm", "bom"],

@@ -1,0 +1,53 @@
+{
+  "reference": "U3",
+  "application": "低压 I²C 传感小板打样。所列为项目假设，仅初筛供电、温度、转换电流及装配可行性。",
+  "packages": ["TI DRV WSON-6"],
+  "process": "SMT reflow",
+  "operating_conditions": {
+    "vdd": {"label": "引脚供电", "unit": "V", "min": 1.75, "max": 1.85, "reserve": 0.05},
+    "ambient": {"label": "环境温度", "unit": "°C", "min": -20, "max": 50}
+  },
+  "criteria": [
+    {"field": "conversion", "label": "转换电流", "unit": "µA", "op": "<=", "limit": 250, "reserve": 20, "when": "主动转换，串行总线空闲"}
+  ],
+  "candidates": [
+    {
+      "mpn": "TMP117AIDRVR",
+      "manufacturer": "Texas Instruments",
+      "package": "TI DRV WSON-6",
+      "datasheet": "https://www.ti.com/lit/ds/symlink/tmp117.pdf",
+      "assembly": {
+        "process": "SMT reflow",
+        "source": "https://www.ti.com/product/TMP117/part-details/TMP117AIDRVR",
+        "note": "TI 列示 DRV 六引脚、MSL 1、峰值 260 °C。核对钢网和裸焊盘处理。"
+      },
+      "lifecycle": {"state": "ACTIVE", "source": "https://www.ti.com/product/TMP117/part-details/TMP117AIDRVR"},
+      "ratings": {
+        "vdd": {"min": 1.7, "max": 5.5, "unit": "V", "basis": "recommended", "source": "TMP117 Rev D 第 6.3，选取 −55 至 +70 °C 工作区"},
+        "ambient": {"min": -55, "max": 70, "unit": "°C", "basis": "recommended", "source": "TMP117 Rev D 第 6.3，1.7 至 5.5 V 工作区"}
+      },
+      "specs": {
+        "conversion": {"value": 220, "unit": "µA", "basis": "max", "when": "主动转换，串行总线空闲", "source": "TMP117 Rev D 第 6.5，Active conversion"}
+      }
+    },
+    {
+      "mpn": "TMP116AIDRVR",
+      "manufacturer": "Texas Instruments",
+      "package": "TI DRV WSON-6",
+      "datasheet": "https://www.ti.com/lit/ds/symlink/tmp116.pdf",
+      "assembly": {
+        "process": "SMT reflow",
+        "source": "https://www.ti.com/product/TMP116/part-details/TMP116AIDRVR",
+        "note": "TI 列示 DRV 六引脚、MSL 1、峰值 260 °C。"
+      },
+      "lifecycle": {"state": "ACTIVE", "source": "https://www.ti.com/product/TMP116/part-details/TMP116AIDRVR"},
+      "ratings": {
+        "vdd": {"min": 1.9, "max": 5.5, "unit": "V", "basis": "recommended", "source": "TMP116 Rev A 第 6.3 和 第 6.5"},
+        "ambient": {"min": -55, "max": 125, "unit": "°C", "basis": "recommended", "source": "TMP116 Rev A 第 6.5 的电气特性保证区间与订货页，使用较窄范围"}
+      },
+      "specs": {
+        "conversion": {"value": 220, "unit": "µA", "basis": "max", "when": "主动转换，串行总线空闲", "source": "TMP116 Rev A 第 6.5，限规定电压范围"}
+      }
+    }
+  ]
+}

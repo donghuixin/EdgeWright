@@ -6,6 +6,7 @@ import re
 from .catalog import clean, encode
 
 SOURCES = {
+    "selection": "元器件选型与手册依据",
     "board": "原理图蓝图、板框或禁布区",
     "design": "功耗、射频、模拟与结构预算",
     "mating": "连接器两端引脚与配合表",
@@ -30,10 +31,16 @@ def unpack(answer):
         obj = json.loads(m[1] if m else text)
     except (TypeError, ValueError):
         return {"advice": text}
+    if isinstance(obj, dict) and "vote" in obj:
+        if obj["vote"] not in ("approve", "revise"):
+            raise ValueError("会签意见为 approve 或 revise")
+        return {"vote": obj["vote"], "advice": clean(obj["advice"], 12000)}
     if not isinstance(obj, dict) or not isinstance(obj.get("proposal"), dict):
         return {"advice": text}
     proposal = obj["proposal"]
-    if proposal.get("source") not in SOURCES or not isinstance(proposal.get("value"), dict):
+    if proposal.get("source") not in SOURCES or not isinstance(
+        proposal.get("value"), dict
+    ):
         raise ValueError("提案需指定已知输入类型和完整 JSON 对象")
     if not proposal["value"] or len(encode(proposal)) > 180000:
         raise ValueError("提案内容为空或超出 180000 字符")
@@ -45,6 +52,8 @@ def unpack(answer):
 
 def guidance():
     return (
+        '需要追问时可返回 {"ask":"缺少的具体数据","to":"owner","checkpoint":"完成进展"}，to 可指定已知同事 ID。'
+        '联合评审请返回 {"vote":"approve 或 revise","advice":"审查意见及依据"}，仅是单人意见。'
         "采用自然语言交付。若有充分依据给出完整、可机器读取的工程输入，可以只返回一个 JSON 对象，"
         '例如 {"advice":"依据、假设与复核项","proposal":{"source":"board","value":{...}}}。'
         "允许的 source 为 " + ", ".join(SOURCES) + "。缺少证据时只给出文字与缺项。"

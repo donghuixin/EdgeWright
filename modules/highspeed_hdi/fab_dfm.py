@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from typing import Any
 
-
 # Standard vs limit manufacturing tiers by layer count
 PROCESS_TIERS: dict[int, dict[str, Any]] = {
     2: {
@@ -59,6 +58,45 @@ def _segments_intersect(
     return ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0))
 
 
+def _point_segment(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    along = (p[0] - a[0]) * dx + (p[1] - a[1]) * dy
+    t = min(1.0, max(0.0, along / (dx * dx + dy * dy or 1)))
+    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
+
+def trace_conflicts(tracks, required_mm):
+    """Sweep round-ended straight traces by left copper edge, excluding known same nets."""
+    spans = []
+    for i, tr in enumerate(tracks):
+        a = float(tr["x1_mm"]), float(tr["y1_mm"])
+        b = float(tr["x2_mm"]), float(tr["y2_mm"])
+        r = float(tr.get("width_mm", 0.15)) / 2
+        if r <= 0 or not all(math.isfinite(x) for x in (*a, *b, r)):
+            raise ValueError(f"走线 #{i} 的坐标或线宽无效")
+        layer = str(tr.get("layer") or "").upper().removeprefix("L")
+        net = str(tr.get("net") or "").strip()
+        spans.append((min(a[0], b[0]) - r, max(a[0], b[0]) + r, i, a, b, r, layer, net))
+    active = []
+    for item in sorted(spans):
+        left, _, i, a, b, r, layer, net = item
+        active = [other for other in active if other[1] + required_mm >= left]
+        for _, _, j, c, d, s, other_layer, other_net in active:
+            if (layer and other_layer and layer != other_layer) or (net and net == other_net):
+                continue
+            limit = required_mm + r + s
+            if max(a[1], b[1]) + limit < min(c[1], d[1]) or max(c[1], d[1]) + limit < min(a[1], b[1]):
+                continue
+            distance = 0.0 if _segments_intersect(*a, *b, *c, *d) else min(
+                _point_segment(a, c, d), _point_segment(b, c, d),
+                _point_segment(c, a, b), _point_segment(d, a, b),
+            )
+            if distance < limit - 1e-9:
+                yield {"segments": [i, j], "nets": [net, other_net], "layer": layer or other_layer,
+                       "gap_mm": round(distance - r - s, 8), "required_mm": required_mm}
+        active.append(item)
+
+
 def check_fabrication_dfm(
     board_data: dict[str, Any],
     *,
@@ -86,6 +124,21 @@ def check_fabrication_dfm(
     board_bbox = board_data.get("board_bbox_mm")  # [min_x, min_y, max_x, max_y]
     vcut = bool(board_data.get("vcut", False))
     min_edge_pullback = 0.40 if vcut else 0.25
+
+    if not tracks:
+        advisories.append("缺少走线几何，未评估线宽、线距和走线回流。")
+    if not isinstance(board_bbox, list) or len(board_bbox) != 4:
+        advisories.append("缺少板框范围，未评估走线距板边的距离。")
+    if any(not t.get("net") or not t.get("layer") or "width_mm" not in t for t in tracks):
+        advisories.append("走线缺少网名、层或线宽，仅按可能同层异网与默认线宽预检，须核实原图。")
+    conflicts = list(trace_conflicts(tracks, tier["min_space_std_mm"]))
+    for issue in conflicts:
+        gap = issue["gap_mm"]
+        message = f"走线 {issue['nets']} 段 {issue['segments']} 净距 {gap:.6f} mm"
+        if gap < tier["min_space_lim_mm"]:
+            blockers.append(f"{message} 低于工艺极限 {tier['min_space_lim_mm']} mm")
+        else:
+            surcharges.append(f"{message} 低于常规间距 {tier['min_space_std_mm']} mm")
 
     # 1. Check tracks: width, board-edge pullback, and reference-plane split crossings
     for idx, tr in enumerate(tracks):
@@ -188,6 +241,7 @@ def check_fabrication_dfm(
         "layers": layers,
         "status": status,
         "tier_rules": tier,
+        "clearance_violations": conflicts,
         "blockers": blockers,
         "surcharges": surcharges,
         "advisories": advisories,

@@ -16,7 +16,15 @@ def propose(company):
         if src and src not in inputs:
             return None
         needs = [n for n in deps if n is not None]
-        jobs.append({"role": role, "action": action, "source": src, "title": title or label, "after": needs})
+        jobs.append(
+            {
+                "role": role,
+                "action": action,
+                "source": src,
+                "title": title or label,
+                "after": needs,
+            }
+        )
         return len(jobs) - 1
 
     if "eda-index" in inputs:
@@ -37,6 +45,7 @@ def propose(company):
         design = company.get("design")
         if "link" in design.get("design", design):
             emit("rf", "link")
+    emit("components", "select_parts")
     emit("components", "pinout")
     emit("library", "footprint")
     emit("power", "derating")
@@ -117,8 +126,10 @@ def schedule(company, fingerprint, selected=None):
                 (
                     t
                     for t in existing.values()
-                    if agents.get(t["agent"]) == role
-                    and (t["action"], t["source"], t["deps"]) == (action, job["source"], deps)
+                    if t.get("active", True)
+                    and agents.get(t["agent"]) == role
+                    and (t["action"], t["source"], t["deps"])
+                    == (action, job["source"], deps)
                 ),
                 None,
             )
@@ -134,10 +145,13 @@ def schedule(company, fingerprint, selected=None):
             owner = min(
                 candidates,
                 key=lambda a: sum(
-                    t["agent"] == a and t["state"] in ("queued", "running") for t in existing.values()
+                    t["agent"] == a and t["state"] in ("queued", "running")
+                    for t in existing.values()
                 ),
             )
-            task = company._assign(db, owner, action, title=job["title"], source=job["source"], after=deps)
+            task = company._assign(
+                db, owner, action, title=job["title"], source=job["source"], after=deps
+            )
             existing[task] = {
                 "id": task,
                 "agent": owner,

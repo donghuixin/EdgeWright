@@ -203,6 +203,27 @@
     const failures = (label, list) => [label, n(list), n(list) > 0];
     const warnings = flags('提醒', d.warnings);
     switch (action) {
+      case 'charter':
+        return (
+          heads(['目标', d.focus], ['复杂度', d.complexity], ['工程师', arr(d.groups).length]) +
+          note(d.wish) + flags('判断依据', d.reasons) +
+          table(['工程师', '工作安排', '职责'], d.groups, (g) => [g.title, g.reason, g.roles]) +
+          flags('待补资料', d.gaps, true)
+        );
+      case 'select_parts': {
+        const verdict = { shortlist: '入围复核', pending: '待补证据', excluded: '排除' };
+        const supply = { available: '有供货依据', unknown: '未确认', insufficient: '供货不符' };
+        return heads(['位号', d.reference], ['候选', arr(d.candidates).length], ['入围', arr(d.shortlist).length]) +
+          note('以导入的工况和供应快照为准。入围后仍需复核手册、引脚和封装。') +
+          table(['型号', '厂商', '选型', '供应', '依据'], d.candidates,
+            (r) => [r.mpn, r.manufacturer, verdict[r.verdict] || '待核实', supply[r.supply] || '未确认', r.reasons],
+            (r) => r.verdict === 'excluded') +
+          arr(d.candidates).slice(0, 6).map((r) => note(r.mpn) +
+            table(['约束', '要求', '候选值', '裕量', '预留', '判定', '来源'], r.checks,
+              (c) => [c.label || c.field, [c.op, c.limit, c.unit], c.value, c.margin, c.reserve,
+                ({ match: '满足', fail: '不符', unknown: '待核实' })[c.status] || c.status, c.source],
+              (c) => c.status === 'fail')).join('');
+      }
       case 'requirements':
         return (
           note(d.wish) +
@@ -334,7 +355,7 @@
             (p) => [p.metric, p.value, p.limit, check(p.passed)],
             (p) => p.passed === false,
           ) +
-          note(d.engine)
+          note(d.engine) + note(d.note)
         );
       }
       case 'alignment':
@@ -392,6 +413,7 @@
         return (
           heads(['叠层', d.stackup], ['单端 Ω', d.impedance?.z0_ohm], ['差分 Ω', d.impedance?.zdiff_ohm]) +
           route(d) +
+          flags('净距冲突', d.clearance_violations, true) +
           note('走线中心线与过孔位置。补偿长度为规划值，待实际布线与 DRC 复核。') +
           table(
             ['网络', '原长 mm', '规划补偿 mm', '目标 mm', '目标延时 ps'],
@@ -430,6 +452,8 @@
             ['物料种类', d.unique_parts],
             ['预估上料费 ¥', d.estimated_feeder_fee_cny],
           ) +
+          flags('位号对账阻断', d.reconciliation?.blockers, true) +
+          flags('请核实装配方式', d.reconciliation?.pending) +
           table(['位号', '原旋转 °', '校准 °', '说明'], d.cpl_adjustments, (p) => [
             p.reference,
             p.original_rotation,

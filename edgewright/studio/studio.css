@@ -1608,3 +1608,339 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Chief architect — project-scoped preview, no writes until the owner applies. */
+.arch-entry {
+  color: var(--green);
+  background: var(--wash);
+  border-color: #2c5954;
+}
+.tag.superseded,
+.node.superseded {
+  opacity: 0.68;
+}
+dialog.architect {
+  width: min(1060px, 96vw);
+}
+.architect .dialogbody {
+  padding: 0;
+}
+.arch-main {
+  display: grid;
+  grid-template-columns: minmax(300px, 34%) minmax(0, 1fr);
+  height: clamp(340px, 89dvh - 154px, 635px);
+}
+.arch-setup,
+.arch-result,
+.arch-list {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.arch-setup {
+  padding: 21px;
+  border-right: 1px solid var(--line);
+  background: #101c25;
+}
+.arch-setup .between .tag {
+  max-width: 60%;
+  overflow: hidden;
+  justify-content: start;
+}
+.arch-setup textarea {
+  margin-top: 10px;
+  font-size: 14px;
+  background: var(--panel);
+  min-height: 92px;
+}
+.arch-presets,
+#archModes,
+.arch-duties,
+.arch-line,
+.arch-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.arch-presets,
+.arch-duties,
+.arch-line {
+  flex-wrap: wrap;
+}
+.arch-presets {
+  margin: 6px 0 19px;
+  gap: 1px;
+}
+.arch-presets small {
+  margin-right: 4px;
+}
+.arch-presets button {
+  color: #96cdee;
+  font-size: 12px;
+  min-height: 26px;
+  padding: 0 5px;
+}
+#archModes {
+  gap: 3px;
+  background: #0a141b;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px;
+  margin-top: 9px;
+}
+#archModes button {
+  flex: 1;
+  padding: 0 4px;
+  font-size: 12px;
+}
+#archModes [aria-pressed='true'] {
+  color: var(--green);
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px #2b5e56;
+}
+#archPreview {
+  height: 37px;
+  width: 100%;
+  margin-top: 15px;
+  color: var(--green);
+}
+#archRationale:not(:empty),
+.arch-sources {
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--soft);
+}
+#archRationale ul {
+  margin: 10px 0 0;
+  padding-left: 17px;
+  line-height: 1.7;
+}
+#archRationale li + li {
+  margin-top: 6px;
+}
+#archRationale li::marker {
+  color: var(--green);
+}
+.arch-sources p,
+.arch-sources .arch-duties {
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+.arch-sources .tag,
+.arch-line .tag {
+  white-space: normal;
+}
+.arch-result {
+  display: flex;
+  flex-direction: column;
+}
+.arch-empty {
+  text-align: center;
+  margin: auto;
+  padding: 36px 16px;
+}
+.arch-empty svg {
+  color: var(--green);
+  margin: 0 auto 14px;
+}
+.arch-empty p {
+  font-size: 12px;
+  margin-top: 6px;
+}
+.arch-nav {
+  padding: 6px 20px 0;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.arch-nav button {
+  font-size: 14px;
+  padding: 0 5px;
+  min-height: 44px;
+  color: var(--gray);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.arch-nav span {
+  font: 12px var(--mono);
+}
+.arch-nav button[aria-pressed='true'] {
+  color: var(--green);
+  border-bottom-color: var(--green);
+}
+.arch-nav small,
+.arch-line small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.architect .arch-guide {
+  color: var(--gray);
+  padding: 11px 20px;
+  font-size: 12px;
+  background: var(--panel);
+}
+.arch-list {
+  padding: 0 20px;
+  overscroll-behavior: contain;
+}
+.arch-group {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(88px, auto);
+  gap: 10px;
+  align-items: center;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.arch-group + .arch-group,
+.arch-gap + .arch-gap {
+  border-top: 1px solid var(--line);
+}
+.arch-group .arch-line {
+  row-gap: 4px;
+}
+.arch-group .arch-line b {
+  font-size: 14px;
+}
+.architect .arch-group p {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--gray);
+}
+.arch-symbol {
+  display: grid;
+  place-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  color: #8bc4ec;
+  background: #20354a;
+}
+.arch-group:first-child .arch-symbol {
+  color: var(--green);
+  background: var(--wash);
+}
+.arch-group .arch-duties {
+  max-width: 185px;
+  justify-content: end;
+}
+.arch-task {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 5px;
+  font-size: 12px;
+  background: var(--raised);
+  color: var(--soft);
+}
+.arch-task:hover,
+.arch-task:focus-within {
+  border-color: var(--green);
+  color: var(--green);
+}
+.arch-task select {
+  cursor: pointer;
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  height: 100%;
+  padding: 0;
+}
+.arch-gap {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+  color: var(--soft);
+}
+.arch-gap svg {
+  color: var(--amber);
+  margin-top: 2px;
+}
+#archStatus {
+  font-size: 12px;
+  color: var(--gray);
+  margin-right: auto;
+}
+#archApply:disabled {
+  cursor: not-allowed;
+}
+@media (max-width: 970px) {
+  .arch-group {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .arch-group > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .arch-group .arch-duties {
+    max-width: 100%;
+    justify-content: start;
+  }
+  #topline .bread span {
+    max-width: 115px;
+  }
+}
+@media (max-width: 760px) {
+  #topline {
+    padding: 0 5px;
+    gap: 2px;
+    overflow-x: auto;
+    justify-content: safe space-evenly;
+  }
+  #topline button {
+    font-size: 12px;
+    padding: 0 4px;
+  }
+  #topline button svg,
+  #topline .arch-entry svg {
+    display: none;
+  }
+  .arch-main {
+    height: auto;
+    display: block;
+  }
+  .arch-setup {
+    padding: 14px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .arch-result,
+  .arch-list {
+    overflow: visible;
+  }
+  .arch-nav {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 4px 12px;
+  }
+  .arch-nav button {
+    min-height: 36px;
+    font-size: 12px;
+    padding: 0 3px;
+    gap: 4px;
+  }
+  .arch-list {
+    padding: 0 14px;
+  }
+  .arch-empty {
+    padding: 24px 12px;
+  }
+  .architect .dialogfoot {
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 9px 14px;
+  }
+  #archStatus {
+    flex: 0 0 100%;
+    font-size: 11px;
+  }
+  .arch-group {
+    padding: 12px 0;
+  }
+}

@@ -1,0 +1,26 @@
+#ew-hub{width:min(1030px,96vw);max-width:96vw;height:auto;max-height:91vh;overflow:auto;background:#11202b;color:#e0edf3;border:1px solid #395061;border-radius:15px;padding:0 20px 20px;font-size:14px}
+#ew-hub::backdrop{background:#020a12b8;backdrop-filter:blur(4px)}
+#ew-hub .ch-head,#ew-hub .ch-row,#ew-hub .ch-tabs{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#ew-hub .ch-head{justify-content:space-between;padding:18px 0 12px}
+#ew-hub h2,#ew-hub h3,#ew-hub h4{margin:4px 0 10px;font-weight:600}
+#ew-hub h2{font-size:22px}
+#ew-hub h3{font-size:16px}
+#ew-hub h4{color:#71ddcc;margin-top:16px}
+#ew-hub .ch-tabs{border-bottom:1px solid #314451;padding-bottom:13px}
+#ew-hub .ch-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:15px;align-items:start}
+#ew-hub .ch-box{border:1px solid #2c4654;background:#152733;border-radius:11px;padding:15px;min-width:0;overflow-wrap:anywhere}
+#ew-hub #ch-error{color:#edc184;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0}
+#ew-hub #ch-log{max-height:36vh;min-height:100px;overflow:auto}
+#ew-hub .ch-item{padding:11px 0;border-top:1px solid #304653}
+#ew-hub small{color:#8cd7cd;line-height:1.5;font-size:12px}
+#ew-hub .ch-muted,#ew-hub label span{color:#9bb3c4;font-size:13px}
+#ew-hub p{line-height:1.65;white-space:pre-wrap;margin:6px 0 9px;overflow-wrap:anywhere}
+#ew-hub input,#ew-hub select,#ew-hub textarea{background:#0c1821;border:1px solid #3b5667;border-radius:7px;min-width:0;max-width:100%;width:100%;color:#edf7fa;padding:9px;font:inherit;height:auto;margin:5px 0 10px}
+#ew-hub textarea{resize:vertical;min-height:76px}
+#ew-hub .ch-row>label,#ew-hub .ch-row>input,#ew-hub .ch-row>select,#ch-targetwrap{flex:1 1 100px;min-width:0}
+#ew-hub .ch-row{margin-bottom:7px}
+#ew-hub .ch-review{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:5px;margin:10px 0}
+#ew-hub input[type=checkbox]{width:17px;height:17px;margin:2px 8px 2px 0;vertical-align:middle;accent-color:#49d9b7}
+#ew-hub pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#ew-hub button{height:auto;padding:8px 12px}
+@media(max-width:760px){#ew-hub{padding:0 12px 13px}#ew-hub .ch-grid{grid-template-columns:1fr}#ew-hub button{padding:7px 9px;font-size:13px}#ew-hub .ch-tabs{gap:6px}#ew-hub .ch-box{padding:12px}}

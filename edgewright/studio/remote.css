@@ -1,0 +1,108 @@
+:root {
+  color-scheme: dark;
+  color: #e6eef5;
+  background: #0d161e;
+  font:
+    15px/1.7 'Microsoft YaHei UI',
+    system-ui,
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 590px;
+  margin: auto;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 12px 0 28px;
+  color: #aebfcd;
+}
+header strong {
+  font-size: 20px;
+  color: #59dec1;
+}
+section {
+  padding: 20px;
+  border: 1px solid #2c4151;
+  border-radius: 14px;
+  background: #15222d;
+}
+h1 {
+  font-size: 21px;
+  margin: 4px 0 14px;
+}
+p {
+  font-size: 14px;
+  color: #b1c1ce;
+  white-space: pre-wrap;
+}
+#scope,
+#verdict,
+summary {
+  color: #65e4c9;
+}
+#notice,
+#impact,
+#verdict[data-state='block'] {
+  color: #f7be74;
+}
+details {
+  margin: 18px 0;
+}
+summary {
+  cursor: pointer;
+}
+pre {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  max-height: 330px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+input,
+textarea,
+button {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  border-radius: 8px;
+  padding: 10px;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid #355061;
+  background: #0b161e;
+}
+button {
+  cursor: pointer;
+  background: #51dcbf;
+  color: #092721;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#back {
+  background: #1d3240;
+  color: #d6e8f5;
+}
+#leave {
+  background: transparent;
+  color: #abbac8;
+  font-size: 13px;
+  border: 0;
+}
+.row {
+  display: flex;
+  gap: 9px;
+}

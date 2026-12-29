@@ -1,6 +1,16 @@
 """User-facing descriptions of local actions. Model consultations run separately."""
 
 SOLVERS = {
+    "charter": {
+        "method": "按需求、板层、器件规模、封装和高速接口，结合项目已有输入，规划工程师分工及前置交付。",
+        "output": "职责归属、合拆理由、工作包和打样前待补资料。",
+        "limit": "规划只说明应该做什么。缺失的设计数据、原生检查和实测结果需要另行提供。",
+    },
+    "select_parts": {
+        "method": "按推荐工作范围、封装与贴装工艺和带单位的门限逐项比较，供应证据单独核对。",
+        "output": "候选短名单、待补证据、排除原因及各项裕量。",
+        "limit": "基于导入的资料快照。不查询实时库存，不批准替代料或下单。",
+    },
     "requirements": {
         "method": "用正则提取带单位的量值，按关键词检查尺寸、供电、成本和验收条件。",
         "output": "需求原文、识别出的量值和待确认问题。",

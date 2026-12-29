@@ -6,9 +6,33 @@ import json
 import math
 import re
 import ssl
+import time
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlsplit
 
 _MAX_RESPONSE = 4 * 1024 * 1024
+
+
+class TemporaryError(RuntimeError):
+    """One failed turn. Only the project scheduler can decide whether to try again."""
+
+    def __init__(self, message, retry_after=60):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_seconds(header):
+    if not header:
+        return 60
+    try:
+        seconds = (
+            int(header)
+            if header.isdecimal()
+            else math.ceil(parsedate_to_datetime(header).timestamp() - time.time())
+        )
+        return max(1, seconds)
+    except (ValueError, OverflowError, TypeError, OSError):
+        return 60
 
 
 def validate_base_url(base_url: str) -> str:
@@ -108,12 +132,17 @@ def _post(url, path, headers, payload, timeout):
                         code,
                         "已拒绝重定向" if 300 <= code < 400 else "请检查模型服务状态",
                     )
-                    raise RuntimeError(f"模型请求失败 HTTP {code}，{hint}")
+                    failure = f"模型请求失败 HTTP {code}，{hint}"
+                    if code in (408, 429, 500, 502, 503, 504, 529):
+                        raise TemporaryError(
+                            failure, _retry_seconds(response.getheader("Retry-After"))
+                        )
+                    raise RuntimeError(failure)
                 raw = response.read(_MAX_RESPONSE + 1)
         finally:
             conn.close()
     except TimeoutError:
-        error = "模型服务连接或读取超时，本次未自动重试"
+        raise TemporaryError("模型服务连接或读取超时，本次未自动重试") from None
     except ssl.SSLError:
         error = "模型服务 TLS 校验或连接失败，请检查证书和域名"
     except (OSError, http.client.HTTPException, ValueError, OverflowError):
@@ -204,6 +233,9 @@ def generate(
         raise ValueError("模型超时秒数必须是正数")
     path, headers, payload = _request(provider, model.strip(), prompt, api_key)
     result = _post(url, path, headers, payload, timeout)
+    from .usage import observe
+
+    observe(provider, result)
     try:
         answer = _extract(provider, result)
     except (KeyError, AttributeError, TypeError, IndexError):

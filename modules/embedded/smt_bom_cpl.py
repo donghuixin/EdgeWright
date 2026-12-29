@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import collections
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from eda_inputs import passive  # noqa: E402
-
+from eda_inputs import passive
 
 # Representative common SMT Basic-tier standard E24 values in 0402/0603/0805
 STANDARD_BASIC_OHMS = {
@@ -72,6 +71,83 @@ def _match_footprint_offset(footprint: str) -> int:
     return 0
 
 
+def _mount(row: dict[str, Any]) -> str:
+    """Use explicit variant instructions only. A connector may still be machine placed."""
+    flag = str(row.get("dnp", "")).strip().casefold()
+    mode = str(row.get("assembly", "")).strip().casefold()
+    if flag in {"1", "true", "yes", "dnp", "不贴", "不装"} or mode in {"dnp", "不贴", "不装"}:
+        return "dnp"
+    if flag not in {"", "0", "false", "no"}:
+        return "unknown"
+    if mode in {"manual", "hand_solder", "手焊", "手工焊接"}:
+        return "manual"
+    if mode in {"smt", "贴片", "machine"}:
+        return "smt"
+    return "unknown" if mode else "unspecified"
+
+
+def _reconcile(bom, cpl):
+    """Reconcile a single board variant, with one explicit reference per row in both tables."""
+    blockers, pending = [], []
+
+    def index(rows, label):
+        seen, duplicates = {}, set()
+        for i, row in enumerate(rows, 1):
+            ref = str(row.get("reference") or "").strip().upper()
+            if not ref or "?" in ref or any(c in ref for c in ",;，、；") or len(ref.split()) > 1:
+                blockers.append(f"{label} 第 {i} 行需一个明确位号")
+                continue
+            if ref in seen:
+                duplicates.add(ref)
+            seen[ref] = row
+            if _mount(row) == "unknown":
+                pending.append(f"{label} {ref} 的贴装标记待核")
+        if duplicates:
+            blockers.append(f"{label} 重复位号 " + "、".join(sorted(duplicates)))
+        return seen, sorted(duplicates)
+
+    parts, duplicate_bom = index(bom, "BOM")
+    places, duplicate_cpl = index(cpl or [], "CPL")
+    dnp = {r for r, item in parts.items() if _mount(item) == "dnp"}
+    manual = {r for r, item in parts.items() if _mount(item) == "manual"}
+    expected = parts.keys() - dnp - manual
+    placed = {r for r, item in places.items() if _mount(item) not in ("dnp", "manual")}
+    conflicts = (placed & (dnp | manual)) | (expected & (places.keys() - placed))
+    matched = sorted(expected & placed)
+    cpl_only = sorted(placed - parts.keys())
+    bom_only = sorted(expected - places.keys()) if cpl is not None else []
+    missing = [r for r in bom_only if _mount(parts[r]) == "smt"]
+    uncertain = [r for r in bom_only if _mount(parts[r]) != "smt"]
+    if cpl is None:
+        pending.append("未提供 CPL，不能判断贴装覆盖")
+    if not bom:
+        pending.append("BOM 为空，请确认版本和导出范围")
+    if cpl_only:
+        blockers.append("CPL 贴装位号不在 BOM 中 " + "、".join(cpl_only))
+    if missing:
+        blockers.append("BOM 明确要求贴片但 CPL 缺失 " + "、".join(missing))
+    if conflicts:
+        blockers.append("贴装与不贴或手焊指示冲突 " + "、".join(sorted(conflicts)))
+    if uncertain:
+        pending.append("仅 BOM 含有，需确认手焊或漏导坐标 " + "、".join(uncertain))
+    mismatch = []
+    for r in matched:
+        a, b = (str(rows[r].get("footprint") or "").strip().upper() for rows in (parts, places))
+        if not a or not b:
+            pending.append(f"{r} 缺封装信息")
+        elif a != b:
+            mismatch.append(r)
+    if mismatch:
+        pending.append("封装名不同，核实别名和焊盘 " + "、".join(mismatch))
+    return {
+        "status": "block" if blockers else "review",
+        "matched": matched, "bom_only": bom_only, "cpl_only": cpl_only,
+        "dnp": sorted(dnp), "manual": sorted(manual), "conflicts": sorted(conflicts),
+        "duplicate_bom": duplicate_bom, "duplicate_cpl": duplicate_cpl,
+        "footprint_mismatch": mismatch, "blockers": blockers, "pending": pending,
+    }
+
+
 def audit_bom_and_cpl(
     bom_rows: list[dict[str, Any]],
     *,
@@ -82,11 +158,14 @@ def audit_bom_and_cpl(
     Audit BOM lines for Basic vs Extended SMT feeder fees, identify passive consolidation candidates,
     and verify/adjust CPL placement rotations for polarized & IC footprints.
     """
-    populated = [r for r in bom_rows if not r.get("dnp")]
+    reconciliation = _reconcile(bom_rows, cpl_rows)
+    populated = [r for r in bom_rows if _mount(r) != "dnp"]
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     by_value_passives: dict[tuple[str, float], set[str]] = collections.defaultdict(set)
 
     for row in populated:
+        if _mount(row) == "manual":
+            continue  # Counts as populated, but not as a feeder or an SMT line.
         ref = str(row.get("reference", "")).strip()
         val = str(row.get("value", "")).strip()
         fp = str(row.get("footprint", "")).strip()
@@ -134,6 +213,8 @@ def audit_bom_and_cpl(
     cpl_adjustments: list[dict[str, Any]] = []
     calibrated_cpl: list[dict[str, Any]] = []
     for cpl in cpl_rows or []:
+        if _mount(cpl) in ("dnp", "manual"):
+            continue
         ref = str(cpl.get("reference", "")).strip()
         fp = str(cpl.get("footprint", "")).strip()
         rot = float(cpl.get("rotation", 0.0))
@@ -174,6 +255,7 @@ def audit_bom_and_cpl(
 
     estimated_fee = round(extended_count * extended_feeder_fee_cny, 2)
     return {
+        "reconciliation": reconciliation,
         "populated_components": len(populated),
         "unique_parts": len(line_items),
         "basic_count": basic_count,

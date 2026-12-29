@@ -2,6 +2,7 @@ import { Board, adapt, layerColor, layerName } from './board.js';
 import { graph, attach } from './flow.js';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  architect: 'M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z',
   board: 'M4 3h16v18H4zM8 7h8v7H8zM8 18h2m4 0h2',
   chip: 'M5 5h14v14H5zM9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   team: 'M15 21v-2c0-3-2-5-6-5s-6 2-6 5v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m7-7a4 4 0 0 1 0 7m1 5q4 1 4 6',
@@ -54,7 +55,8 @@ const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
 const btn = (op, icon, label, v = '', cls = '', hint = '') =>
   `<button type="button" class="${cls}" data-op="${op}" data-v="${esc(v)}" title="${esc(hint || label)}" aria-label="${esc(hint || label)}">${icon ? ic(icon) : ''}${label ? `<span>${esc(label)}</span>` : ''}</button>`;
 const ico = (op, icon, hint, v = '', cls = '') => btn(op, icon, '', v, 'square ' + cls, hint);
-const info = (name, val) => `<div class="kv"><span>${esc(name)}</span><strong>${esc(val ?? '—')}</strong></div>`;
+const info = (name, val) =>
+  `<div class="kv"><span>${esc(name)}</span><strong>${esc(val ?? '—')}</strong></div>`;
 const field = (name, label, input) =>
   `<label class="field"><span>${esc(label)}</span>${input || `<input name="${name}" required autocomplete="off">`}</label>`;
 const opt = (v, label, selected = false) =>
@@ -63,6 +65,7 @@ const viewJson = (v) => `<pre>${esc(JSON.stringify(v, null, 2))}</pre>`;
 const msg = (t) => `<p class="quiet">${esc(t)}</p>`;
 const time = (t) => new Date(1000 * t).toLocaleTimeString('zh-CN', { hour12: false });
 const stateText = {
+  superseded: '已换版',
   pass: '通过',
   block: '阻断',
   info: '已交付',
@@ -74,6 +77,7 @@ const stateText = {
   accepted: '已接收',
 };
 const eventsText = {
+  staff: '研发分工',
   new: '加入团队',
   profile: '模型变更',
   adopt: '采用提案',
@@ -92,10 +96,14 @@ const eventsText = {
   wish: '产品需求',
   specialize: '新岗位',
 };
+const currentJob = (t) => t.state !== 'superseded' && t.active !== false;
 const state = (t) => t.decision || t.verdict || t.state;
 const status = (t) => tag(stateText[state(t)], state(t));
 const roleIcon = (r) =>
   ({
+    architect: 'architect',
+    components: 'chip',
+    library: 'grid',
     mechanical: 'box',
     assembly: 'box',
     layout: 'board',
@@ -113,7 +121,7 @@ const roleIcon = (r) =>
     schematic: 'link',
     manufacturing: 'layers',
   })[r] || 'chip';
-const stateClass = (t) => ['failed', 'block'].includes(t.state) || t.verdict === 'block';
+const stateClass = (t) => currentJob(t) && (['failed', 'block'].includes(t.state) || t.verdict === 'block');
 const boardName = { pcb: 'PCB 版图', page: '原理图', place: '布局提案' };
 const fmt = (n) => (Number.isFinite(n) ? n.toFixed(3) : '—');
 let sessionToken = location.hash.slice(1) || sessionStorage.getItem('ew-key') || '';
@@ -173,6 +181,7 @@ function modelHint(m) {
   return '在研判工单中逐次确认调用。绑定本身不产生请求。';
 }
 const taskHint = (t) => {
+  if (!currentJob(t)) return '已由后续方案替代';
   if (t.action !== 'consult') return '就绪';
   const m = binding(t.agent);
   return m.provider === 'host' ? '等待宿主领取' : accessLabel(m) + ' · ' + modelName(m);
@@ -234,7 +243,8 @@ function viewTabs() {
     .filter(Boolean);
 }
 const rows = () => S.tasks.filter((t) => !agentFilter || t.agent === agentFilter);
-const jobsDone = () => S.tasks.filter((t) => t.state === 'done').length;
+const jobsDone = () => currentJobs().filter((t) => t.state === 'done').length;
+const currentJobs = () => S.tasks.filter(currentJob);
 
 function notify(text, error = false) {
   $('notice').textContent = text;
@@ -342,10 +352,10 @@ function render() {
     .join('');
   $('topline').innerHTML =
     `<div class="bread">${ic('layers')}<b>${mode === 'team' ? '岗位与成员' : mode === 'eda' ? '原生编辑器' : '工程空间'}</b>${ic('right', 12)}<span>${esc(S.name)}</span></div>` +
-    `<div class="spacer"></div>${btn('wish', 'wand', '输入需求', '', 'quiet-btn')}${btn('plan', 'layers', '排程', '', 'quiet-btn')}${btn('assign', 'add', '派工', '', 'outline')}${btn('run', 'play', '运行就绪工单', '', 'primary')}`;
+    `<div class="spacer"></div>${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'quiet-btn')}${btn('wish', 'wand', '输入需求', '', 'quiet-btn')}${btn('plan', 'layers', '排程', '', 'quiet-btn')}${btn('assign', 'add', '派工', '', 'outline')}${btn('run', 'play', '运行就绪工单', '', 'primary')}`;
   const done = jobsDone();
   $('status').innerHTML =
-    `<span class="online"><i></i>本地项目</span><span>${ic('team', 14)} ${S.agents.length} 名成员</span><span>${ic('ok', 14)} ${done} / ${S.tasks.length} 已交付</span>
+    `<span class="online"><i></i>本地项目</span><span>${ic('team', 14)} ${S.agents.length} 名成员</span><span>${ic('ok', 14)} ${done} / ${currentJobs().length} 已交付</span>
     <span class="${issues().length ? 'amber' : ''}">${ic('issue', 14)} ${issues().length} 项阻断</span><div class="spacer"></div>
     <span class="mono" id="gridSize"></span>${btn('mode', 'terminal', cli.probe ? 'CLI 已连接' : S.editor.installed ? 'CLI 本机可用' : 'CLI 未配置', 'eda')}<span class="mono">v${esc(S.version)}</span>`;
   if (mode === 'work') {
@@ -423,7 +433,11 @@ function renderTools() {
   if (!showFlow) $('flow').replaceChildren();
   if (showFlow) {
     const pos = [$('flow').scrollLeft, $('flow').scrollTop];
-    attach($('flow'), graph(S, esc, agentName, status));
+    const tasks = currentJobs();
+    const visible = new Set(tasks.map((t) => t.id));
+    // Keep old nodes if any retained work still depends on a previous revision.
+    const complete = tasks.length && tasks.every((t) => t.deps.every((i) => visible.has(i)));
+    attach($('flow'), graph(complete ? { ...S, tasks } : S, esc, agentName, status));
     $('flow').scrollTo(...pos);
     $('tools').innerHTML =
       btn('plan', 'layers', '按输入排程', '', 'lit') + '<small>悬停追踪依赖 · 点击检查工单</small>';
@@ -450,7 +464,9 @@ function renderLegend() {
       ? '<span>2L</span> 布局 · 飞线示意'
       : sourceType() === 'page'
         ? '<span>SCH</span> ' +
-          (b.preview && board.opts.refs && board.opts.lines ? esc(b.preview.title) + ' · 原生图页' : '图页几何')
+          (b.preview && board.opts.refs && board.opts.lines
+            ? esc(b.preview.title) + ' · 原生图页'
+            : '图页几何')
         : `<span>PCB</span> ${b.tracks.length.toLocaleString()} 线段 · ${b.vias.length.toLocaleString()} 过孔`;
   $('coordinates').textContent = '';
   $('scale').textContent = '';
@@ -468,7 +484,7 @@ async function loadBoard(force = false) {
     $('empty').innerHTML =
       `<div class="start">${ic('board', 42)}<h2>${S.agents.length ? '等待设计输入' : '从一块板开始'}</h2>
     <p>${S.agents.length ? '读取嘉立创图页或导入蓝图，完成布局工单后在这里查看结果。' : '写下产品需求，选择需要的工程师。也可以先试跑示例。'}</p>
-    <div class="actions">${btn('wish', 'wand', '输入需求', '', 'primary')}${btn('mode', 'terminal', '连接嘉立创', 'eda', 'outline')}</div>
+      <div class="actions">${btn('architect', 'architect', '规划研发团队', '', 'primary')}${btn('wish', 'wand', '输入需求', '', 'outline')}${btn('mode', 'terminal', '连接嘉立创', 'eda', 'outline')}</div>
     ${!S.agents.length && !Object.keys(S.inputs).length ? `<div class="samples">${btn('demo', 'chip', '单人布局', 'solo')}${btn('demo', 'box', '结构 + 布局', 'pair')}${btn('demo', 'team', '22 岗联调', 'full')}</div>` : btn('put', 'upload', '导入输入', '', 'outline')} </div>`;
     renderInspector();
     return;
@@ -497,7 +513,7 @@ function renderInspector() {
     $('inspector').innerHTML =
       title('工序概览') +
       '<div class="section">' +
-      info('工单', S.tasks.length) +
+      info('当前工单', currentJobs().length) +
       info('已交付', jobsDone()) +
       info('有阻断', issues().length) +
       info(
@@ -549,7 +565,7 @@ function renderInspector() {
       (!p.pins.length ? msg('快照中无引脚映射') : '') +
       '</div>';
   } else {
-    h += `<div class="section">${info('岗位实例', S.agents.length)}${info('设计输入', Object.keys(S.inputs).length)}${info('已交付', jobsDone() + ' / ' + S.tasks.length)}${info('阻断', issues().length)}</div>`;
+    h += `<div class="section">${info('岗位实例', S.agents.length)}${info('设计输入', Object.keys(S.inputs).length)}${info('已交付', jobsDone() + ' / ' + currentJobs().length)}${info('阻断', issues().length)}</div>`;
   }
   if (b) {
     h +=
@@ -600,9 +616,10 @@ function renderTeam() {
   const card = (a) => {
     const spec = S.roles[a.role],
       m = binding(a.id),
-      assignments = S.tasks.filter((t) => t.agent === a.id),
+      assignments = currentJobs().filter((t) => t.agent === a.id),
       done = assignments.filter((t) => t.state === 'done').length;
     return `<article class="member"><div class="object">${ic(roleIcon(a.role), 25)}<div><b>${esc(a.name)}</b><small>${esc(a.id)} · ${esc(spec.team)}</small></div>${tag(a.paused ? '暂停' : assignments.some(stateClass) ? '有阻断' : done === assignments.length ? '空闲' : '有工单', a.paused ? 'muted' : assignments.some(stateClass) ? 'block' : 'pass')}</div>
+      ${spec.duties?.length > 1 ? `<div class="arch-duties">${spec.duties.map((r) => tag(dutyLabel(r), 'info')).join('')}</div>` : ''}
       <p>${esc(spec.mission)}</p><div class="skillset">${spec.skills.map((s) => tag(s)).join('')}</div>
       <button class="model-binding" data-op="binding" data-v="${esc(a.id)}" title="${esc(modelName(m))} · 切换模型">
         ${ic(m.provider === 'host' ? 'terminal' : 'wand')}<span>${esc(modelName(m))}</span>
@@ -611,7 +628,7 @@ function renderTeam() {
       <div class="memberbar">${btn('filter', 'list', done + ' / ' + assignments.length, a.id)}<div class="spacer"></div>${ico('profile', 'file', '岗位与笔记', a.id)}${ico('pause', a.paused ? 'play' : 'pause', a.paused ? '恢复' : '暂停', a.id)}${btn('assign', 'add', '派工', a.id, 'outline')}</div></article>`;
   };
   $('other').innerHTML =
-    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>选择岗位后可为每位成员绑定独立的研判模型。</p></div><div class="actions">${btn('models', 'link', '模型接入', '', 'outline')}${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
+    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>${S.rd_plan ? '最近方案安排 ' + S.rd_plan.groups.length + ' 人。保留未参与本版的成员。' : '让总架构师安排研发分工，或手动增员并绑定模型。'}</p></div><div class="actions">${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'outline')}${btn('models', 'link', '模型接入', '', 'outline')}${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
     <div class="cards">${roster.map(card).join('')}</div>
     ${title('可用岗位 · ' + Object.keys(S.roles).length)}
     <div class="pool">${Object.entries(S.roles)
@@ -796,34 +813,51 @@ function initApiGuide() {
     gateway: ['my-gateway', 'EW_GATEWAY_KEY'],
     loopback: ['local-chat', ''],
   };
-  const kind = $('apiKind'), env = $('apiEnv'), base = $('apiBase'), output = $('apiCommand');
+  const kind = $('apiKind'),
+    env = $('apiEnv'),
+    base = $('apiBase'),
+    output = $('apiCommand');
   const copy = $('copyCommand');
   function updateCommand() {
-    const local = kind.value === 'loopback', custom = local || kind.value === 'gateway';
-    const alias = $('apiAlias').value.trim(), model = $('apiId').value.trim();
-    const root = base.value.trim(), key = env.value.trim();
+    const local = kind.value === 'loopback',
+      custom = local || kind.value === 'gateway';
+    const alias = $('apiAlias').value.trim(),
+      model = $('apiId').value.trim();
+    const root = base.value.trim(),
+      key = env.value.trim();
     const provider = custom ? 'chat' : kind.value;
     const invalid = (reason) => {
       output.textContent = reason;
       copy.disabled = true;
     };
     // Only emit shell-safe arguments. The browser never executes them or stores a credential.
-    if (!/^[a-z][a-z0-9_-]{0,55}$/.test(alias) || /^(host|local|bound|codex|ceo|owner|boss|gm|con|prn|aux|nul|(?:com|lpt)\d)$/.test(alias))
+    if (
+      !/^[a-z][a-z0-9_-]{0,55}$/.test(alias) ||
+      /^(host|local|bound|human|codex|ceo|owner|boss|gm|con|prn|aux|nul|(?:com|lpt)\d)$/.test(alias)
+    )
       return invalid('请用小写字母开头，避开保留名称。');
     if (models().some((m) => m.id === alias)) return invalid('配置名已存在，请换一个名称。');
     if (model && !/^[A-Za-z0-9][A-Za-z0-9_./:+-]*$/.test(model))
       return invalid('请检查模型 ID。含特殊符号的 ID 请在终端单独配置。');
-    if (!local && !/^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(key)) return invalid('请填写环境变量名，例如 EW_GATEWAY_KEY。');
+    if (!local && !/^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(key))
+      return invalid('请填写环境变量名，例如 EW_GATEWAY_KEY。');
     if (custom) {
       if (!/^(?:https?:\/\/)(?:[a-zA-Z0-9.-]+|\[::1\])(?::\d+)?(?:\/[a-zA-Z0-9._~/-]*)?$/.test(root))
         return invalid('请填写完整根地址，省略凭据、参数和接口后缀。');
       let url;
-      try { url = new URL(root); } catch { return invalid('请检查主机与端口。'); }
-      if (local && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return invalid('免密服务只允许使用本机回环地址。');
+      try {
+        url = new URL(root);
+      } catch {
+        return invalid('请检查主机与端口。');
+      }
+      if (local && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+        return invalid('免密服务只允许使用本机回环地址。');
       if (!local && url.protocol !== 'https:') return invalid('远程网关必须使用 HTTPS。');
     }
-    output.textContent = `python -m edgewright models add ${alias} --provider ${provider} --model ${model || 'my-model'}` +
-      (custom ? ` --base-url "${root}"` : '') + (local ? ' --no-key' : ` --key-env ${key}`);
+    output.textContent =
+      `python -m edgewright models add ${alias} --provider ${provider} --model ${model || 'my-model'}` +
+      (custom ? ` --base-url "${root}"` : '') +
+      (local ? ' --no-key' : ` --key-env ${key}`);
     copy.disabled = !model;
   }
   kind.onchange = () => {
@@ -875,10 +909,12 @@ function hire(role = '') {
 }
 function setDependencies(action) {
   const required = requiredInput[action];
-  const options = S.tasks.filter((t) => t.action === required);
-  const checked = new Set(Array.from(modal.querySelectorAll('[name="after"]:checked'), (el) => Number(el.value)));
+  const options = currentJobs().filter((t) => t.action === required);
+  const checked = new Set(
+    Array.from(modal.querySelectorAll('[name="after"]:checked'), (el) => Number(el.value)),
+  );
   const label = (t) => '#' + t.id + ' · ' + t.title + ' · ' + agentName(t.agent);
-  $('optionalAfter').innerHTML = S.tasks
+  $('optionalAfter').innerHTML = currentJobs()
     .filter((t) => t.action !== required)
     .map(
       (t) =>
@@ -913,7 +949,11 @@ function assign(id = '') {
       '<div id="assignmentProfile"></div>' +
       '<div id="requiredAfter"></div>' +
       field('source', '输入数据', '<select id="inputKey" name="source"></select>') +
-      field('title', '交付要求', '<textarea name="title" rows="3" maxlength="2000" id="taskTitle"></textarea>') +
+      field(
+        'title',
+        '交付要求',
+        '<textarea name="title" rows="3" maxlength="2000" id="taskTitle"></textarea>',
+      ) +
       `<details><summary>前置工单与互斥资源</summary><div id="optionalAfter" class="checks"></div>${field('resource', '互斥资源名（选填）', '<input placeholder="pcb" name="resource">')}</details>`,
     async (p) => {
       p.after = Array.from(modal.querySelectorAll('[name="after"]:checked')).map((el) => Number(el.value));
@@ -955,6 +995,275 @@ function assign(id = '') {
   $('action').onchange = actionChanged;
   agentChanged();
 }
+const dutyLabel = (role) => (S.roles[role]?.title || role).replace(/工程师$/, '');
+const architectPresets = [
+  ['双层传感板', '做一块双层低功耗蓝牙传感板，含元器件选型、布局布线和打样。'],
+  ['多层算力卡', '8 层 i.MX8 算力卡，BGA、LPDDR4、PCIe、千兆以太网，完成布局布线和打样。'],
+  ['仅做选型', '仅选型，给 1.8 V I²C 温度传感器对比 TMP117 和 TMP116。'],
+];
+const pcbModes = { auto: '自动判断', merge: '一人兼任', split: '分别负责' };
+const independent = (roles) => roles.some((role) => ['architect', 'review'].includes(role));
+
+function teamPreview(groups, jobs) {
+  const priority = (g) =>
+    ['architect', 'layout', 'routing', 'components'].findIndex((r) => g.roles.includes(r));
+  const rank = (g) => (priority(g) < 0 ? 4 : priority(g));
+  return [...groups]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((g) => {
+      const index = groups.indexOf(g);
+      const count = jobs.filter((job) => g.roles.includes(job.role)).length;
+      const existing = S.agents.find((a) => a.id === g.agent);
+      const roles = g.roles.map((role) => {
+        if (independent(g.roles)) return tag(role === 'review' ? '独立评审' : '统筹', 'muted');
+        const name = dutyLabel(role);
+        const choices = groups
+          .map((target, k) =>
+            k === index || independent(target.roles) ? '' : opt(k, '交给 ' + target.title + ' 兼任'),
+          )
+          .join('');
+        if (!choices && g.roles.length === 1) return tag(name);
+        return `<label class="arch-task" title="调整负责此职责的工程师">
+        ${esc(name)}${ic('down', 13)}
+        <select data-duty="${esc(role)}" aria-label="调整${esc(name)}的负责人">
+          ${opt('', name + ' · 当前分工', true)}
+          ${g.roles.length > 1 ? opt('solo', '拆分为独立岗位') : ''}
+          ${choices}
+        </select></label>`;
+      });
+      return `<div class="arch-group" data-member="${esc(g.agent)}">
+      <div class="arch-symbol">${ic(roleIcon(g.roles[0]), 19)}</div>
+      <div><div class="arch-line"><b>${esc(g.title)}</b>
+        ${existing ? tag('在岗 · ' + existing.name, 'info') : ''}
+        ${g.roles.length > 1 ? tag('兼任 ' + g.roles.length + ' 项', 'pass') : ''}
+        <small>${count} 单</small></div>
+        <p>${esc(g.reason)}</p>
+      </div><div class="arch-duties">${roles.join('')}</div>
+    </div>`;
+    })
+    .join('');
+}
+
+function jobPreview(jobs) {
+  return jobs
+    .map((job, i) => {
+      const deps = job.after.map((j) => String(j + 1)).join('、');
+      return `<div class="arch-group arch-job">
+      <div class="arch-symbol mono">${String(i + 1).padStart(2, '0')}</div>
+      <div><b>${esc(job.title)}</b>
+        <p>${esc(dutyLabel(job.role))} · ${esc(agentName(job.agent))}${job.source ? ' · ' + esc(job.source) : ''}</p>
+        ${job.waiting ? `<small class="amber">${esc(job.waiting)}</small>` : ''}
+        ${deps ? `<p>前置序号　${deps}</p>` : ''}
+      </div>${tag(job.action === 'consult' ? '专业研判' : solverName(job.action), job.action === 'consult' ? 'review' : 'info')}
+    </div>`;
+    })
+    .join('');
+}
+
+function architectDialog() {
+  const last = S.rd_plan;
+  const inputs = Object.keys(S.inputs).filter((id) => !id.startsWith('rd-spec-'));
+  dialog(
+    '总架构师 · 研发分工',
+    `<div class="arch-main">
+      <div class="arch-setup">
+        <div class="between"><b>项目需求</b>${tag(S.name)}</div>
+        <textarea id="archText" aria-label="项目需求" rows="4" maxlength="8000"
+          placeholder="写下板卡用途、层数、尺寸和接口。已导入输入时可留空。">${esc(last?.text || '')}</textarea>
+        <div class="arch-presets"><small>试用</small>
+          ${architectPresets.map(([label], i) => `<button type="button" data-example="${i}">${label}</button>`).join('')}
+        </div>
+        <div class="arch-option"><b>PCB 布局与布线</b></div>
+        <div id="archModes" role="group" aria-label="PCB 布局与布线">
+          ${Object.entries(pcbModes)
+            .map(([k, v]) => `<button type="button" data-pcb="${k}">${v}</button>`)
+            .join('')}
+        </div>
+        <button type="button" class="outline" id="archPreview">${ic('architect')}预览推荐分工</button>
+        <div id="archRationale"></div>
+        <details class="arch-sources"><summary>已有设计输入 · ${inputs.length}</summary>
+          <div class="arch-duties">${inputs.map((id) => tag(id)).join('')}</div>
+          <p>选型可在「设计输入」导入 selection 数据。格式见 example/selection.json。</p>
+        </details>
+      </div>
+      <div class="arch-result" id="archResult"></div>
+    </div>`,
+    null,
+    '',
+    true,
+  );
+  modal.classList.add('architect');
+  const form = $('dialogForm');
+  const body = form.querySelector('.dialogbody');
+  const output = $('archResult');
+  const reasons = $('archRationale');
+  const text = $('archText');
+  const submitError = $('dialogError');
+  const preview = $('archPreview');
+  form.insertAdjacentHTML(
+    'beforeend',
+    `<div class="dialogfoot">
+    <span id="archStatus" role="status"></span>${btn('close', '', '取消', '', 'outline')}
+    <button class="primary" type="button" id="archApply" disabled>应用方案并派工 ${ic('arrow')}</button>
+    </div>`,
+  );
+  const apply = $('archApply');
+  const status = $('archStatus');
+  const modes = [...form.querySelectorAll('[data-pcb]')];
+  let pcb = last?.mode || 'auto',
+    version = 0,
+    pane = 'team',
+    plan;
+  function modeButtons() {
+    for (const el of modes) el.setAttribute('aria-pressed', String(el.dataset.pcb === pcb));
+  }
+  function reset() {
+    version++;
+    plan = null;
+    apply.disabled = true;
+    preview.disabled = false;
+    reasons.replaceChildren();
+    submitError.textContent = '';
+    status.textContent = '预览不会修改项目，也不会调用模型。';
+    output.innerHTML = `<div class="arch-empty">
+      ${ic('architect', 34)}<h3>按需求组建研发团队</h3>
+      <p>预览可以看到工程师分工、工单依赖与待补资料。<br>可把多项职责交给一人，也可单独拆分。</p>
+      <p>总架构师与独立评审分别负责。</p></div>`;
+  }
+  function showPlan(scroll = 0) {
+    const { groups, jobs, gaps, focus, complexity } = plan;
+    const n = groups.reduce((k, g) => k + g.roles.length, 0);
+    const tabs = [
+      ['team', '分工', groups.length],
+      ['jobs', '工单', jobs.length],
+      ['gaps', '待补', gaps.length],
+    ];
+    output.innerHTML = `<div class="arch-nav">${tabs
+      .map(
+        ([id, name, count]) =>
+          `<button type="button" data-pane="${id}" aria-pressed="${pane === id}">${name} <span>${count}</span></button>`,
+      )
+      .join('')}
+      <small>${groups.length} 人 · ${n} 项职责</small></div>
+      <p class="arch-guide">${
+        pane === 'team'
+          ? '点击职责标签调整兼任或拆分。切换布局布线模式会重置手动安排。'
+          : pane === 'jobs'
+            ? '序号仅用于本次预览。专业研判需由宿主领取或另行授权。'
+            : '补充输入后，请重新预览，确认受影响的工单。'
+      }</p>
+      <div class="arch-list" tabindex="0">${
+        pane === 'team'
+          ? teamPreview(groups, jobs)
+          : pane === 'jobs'
+            ? jobPreview(jobs)
+            : gaps.map((gap) => `<div class="arch-gap">${ic('issue')}${esc(gap)}</div>`).join('') ||
+              msg('本次分工没有额外提示，仍需按工单核验设计与测试结果。')
+      }</div>`;
+    output.querySelector('.arch-list').scrollTop = scroll;
+    const layout = groups.find((g) => g.roles.includes('layout'));
+    const routing = groups.find((g) => g.roles.includes('routing'));
+    const pair = layout && routing;
+    reasons.innerHTML = `<div class="arch-line">${tag(focus, 'pass')}${tag(complexity, 'info')}${tag(pair ? (layout === routing ? '布局布线兼任' : '布局布线分岗') : '未安排双岗')}</div>
+      <ul>${plan.reasons.map((reason) => `<li>${esc(reason)}</li>`).join('')}</ul>`;
+    status.textContent = plan.applied
+      ? '当前方案已应用。'
+      : last
+        ? '应用后会重排原方案的待办，保留历史交付和已有成员。'
+        : '仅创建分工和工单，不启动模型或修改电路。';
+    apply.disabled = Boolean(plan.applied) || !jobs.length;
+  }
+  async function requestPlan(groups, keepPosition = false) {
+    const before = keepPosition ? output.querySelector('.arch-list')?.scrollTop : 0;
+    const token = ++version;
+    const request = { text: text.value.trim(), mode: pcb, groups };
+    apply.disabled = true;
+    preview.disabled = true;
+    submitError.textContent = '';
+    status.textContent = '正在核对项目输入与职责分配…';
+    try {
+      const answer = await api('architect', request, true);
+      if (version !== token || !modal.open || !form.isConnected) return;
+      plan = answer;
+      pane = 'team';
+      showPlan(before);
+      if (!keepPosition && matchMedia('(max-width:760px)').matches)
+        body.scrollTop = output.offsetTop - body.offsetTop;
+    } catch (e) {
+      if (version !== token) return;
+      reset();
+      submitError.textContent = e.message;
+    } finally {
+      if (version === token) preview.disabled = false;
+    }
+  }
+  modeButtons();
+  reset();
+  text.oninput = reset;
+  preview.onclick = () => requestPlan();
+  for (const el of modes)
+    el.onclick = () => {
+      pcb = el.dataset.pcb;
+      modeButtons();
+      if (text.value.trim() || inputs.length) requestPlan();
+    };
+  for (const el of form.querySelectorAll('[data-example]'))
+    el.onclick = () => {
+      text.value = architectPresets[Number(el.dataset.example)][1];
+      requestPlan();
+    };
+  output.onclick = (e) => {
+    const selected = e.target.closest('[data-pane]');
+    if (!selected || !plan || preview.disabled) return;
+    pane = selected.dataset.pane;
+    showPlan();
+  };
+  output.onchange = (e) => {
+    const select = e.target;
+    const role = select.dataset.duty;
+    if (!role || !select.value || !plan || preview.disabled) return;
+    const groups = plan.groups.map((group) => group.roles.filter((r) => r !== role));
+    if (select.value === 'solo') groups.push([role]);
+    else groups[Number(select.value)].push(role);
+    requestPlan(
+      groups.filter((group) => group.length),
+      true,
+    );
+  };
+  apply.onclick = async () => {
+    if (!plan || apply.disabled || preview.disabled || loading) return;
+    const target = project;
+    const { groups, fingerprint } = plan;
+    apply.disabled = true;
+    body.inert = true;
+    status.textContent = '正在应用方案…';
+    try {
+      const result = await api('staff', {
+        text: text.value.trim(),
+        mode: pcb,
+        groups: groups.map((g) => g.roles),
+        fingerprint,
+      });
+      if (target !== project) return;
+      if (form.isConnected && modal.open) modal.close();
+      agentFilter = '';
+      mode = 'work';
+      tab = 'tasks';
+      showFlow = true;
+      await refresh();
+      notify('已应用分工 · 新建 ' + result.created.length + ' 张工单 · 复用 ' + result.reused.length + ' 张');
+    } catch (e) {
+      if (!form.isConnected || !modal.open) return failure(e);
+      reset();
+      submitError.textContent = e.message;
+    } finally {
+      body.inert = false;
+    }
+  };
+  if (last) requestPlan(last.groups.map((group) => group.roles));
+  else if (inputs.length) requestPlan();
+}
+
 function wish() {
   dialog(
     '输入产品需求',
@@ -1006,7 +1315,9 @@ function projectDialog() {
   dialog(
     '切换项目',
     btn('project', 'folder', S.main, '', 'row ' + (!project ? 'selected' : '')) +
-      S.projects.map((k) => btn('project', 'folder', k, k, 'row ' + (k === project ? 'selected' : ''))).join('') +
+      S.projects
+        .map((k) => btn('project', 'folder', k, k, 'row ' + (k === project ? 'selected' : '')))
+        .join('') +
       title('新建独立项目') +
       field(
         'id',
@@ -1030,14 +1341,17 @@ function showInputs() {
         ([k, v]) =>
           `<div class="between">${btn('input', 'file', k + ' · v' + v.revision, k)}<code>${v.sha256.slice(0, 12)}</code></div>`,
       )
-      .join('') + btn('put', 'upload', '导入 JSON', '', 'outline'),
+      .join('') +
+      `<div class="actions">${btn('put', 'upload', '导入 JSON', '', 'outline')}${btn('input', 'chip', S.inputs.selection ? '查看选型表' : '导入选型表', 'selection', 'outline')}</div>` +
+      msg('选型表使用 selection 输入标识，格式见 example/selection.json。'),
   );
 }
 async function editInput(id) {
-  const v = id ? await api('get', { source: id }) : {};
+  const existing = id && S.inputs[id];
+  const v = existing ? await api('get', { source: id }) : {};
   const txt = JSON.stringify(v, null, 2);
   dialog(
-    id ? '查看或修订输入' : '导入设计输入',
+    existing ? '查看或修订输入' : '导入设计输入',
     field('source', '输入标识', `<input name="source" required value="${esc(id)}" placeholder="board">`) +
       field('file', '读取本地 JSON 文件', '<input type="file" accept=".json" id="jsonFile">') +
       field(
@@ -1083,7 +1397,9 @@ function find() {
   dialog('定位器件与网络', '<input id="query" placeholder="搜索位号、器件值、网络名"><div id="found"></div>');
   const draw = () => {
     const q = $('query').value.toLowerCase();
-    const matches = b.parts.filter((p) => (p.reference + ' ' + p.value + ' ' + p.part).toLowerCase().includes(q));
+    const matches = b.parts.filter((p) =>
+      (p.reference + ' ' + p.value + ' ' + p.part).toLowerCase().includes(q),
+    );
     const nets = Object.keys(b.nets).filter((n) => n.toLowerCase().includes(q));
     $('found').innerHTML =
       title('器件 · ' + matches.length) +
@@ -1124,7 +1440,7 @@ async function taskDetails(id, attempt) {
   const waiting = S.tasks.find((j) => j.id === t.id)?.waiting;
   const deps = t.deps.map((i) => btn('task', 'file', '#' + i, i, 'strip')).join('');
   let actions = '';
-  if (!past && result) {
+  if (!past && result && currentJob(t)) {
     actions += btn('export', 'download', '导出交付', '', 'outline');
     if (result.data.proposal) actions += btn('adopt', 'edit', '查看输入提案', id, 'outline');
     if (t.verdict !== 'block' && !t.decision) actions += btn('accept', 'check', '接收交付', id, 'primary');
@@ -1135,7 +1451,8 @@ async function taskDetails(id, attempt) {
     if (!runnable(model)) actions += btn('models', 'link', '接入教程', '', 'outline');
   }
   if (!past && t.state === 'failed') actions += btn('retry', 'refresh', '重试', id, 'outline');
-  if (!past && t.state !== 'running') actions += btn('return', 'edit', '退回修改', id, 'outline');
+  if (!past && currentJob(t) && t.state !== 'running')
+    actions += btn('return', 'edit', '退回修改', id, 'outline');
   if (!past && t.state === 'queued' && t.source && !S.inputs[t.source])
     actions += btn('put', 'upload', '补充输入', t.source, 'primary');
   const version = r.history
@@ -1145,7 +1462,7 @@ async function taskDetails(id, attempt) {
     '#' + id + '  ' + t.title,
     `<div class="between">${status(t)}<span>${esc(agentName(t.agent))} · ${esc(t.action)}</span>
     ${version ? `<select id="attempt">${version}</select>` : ''}</div>
-    <h3>${esc(t.summary || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
+      <h3>${esc(!currentJob(t) ? taskHint(t) : t.summary || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
     ${t.source ? info('输入', t.source) : ''}${deps ? `<div class="deps">前置交付 ${deps}</div>` : ''}
     ${t.feedback ? msg('修改意见 · ' + t.feedback) : ''}
     ${e ? info('校验摘要', e.sha256) + msg(e.check) : ''}
@@ -1179,7 +1496,9 @@ async function syncEditor() {
 function nativeWrite(action) {
   const s = cli.snapshot;
   const edit = ['schematic', 'pcb'].includes(action);
-  const label = { pcb: 'PCB 补丁', schematic: '原理图补丁', undo: '回退最近位移', save: '保存当前文档' }[action];
+  const label = { pcb: 'PCB 补丁', schematic: '原理图补丁', undo: '回退最近位移', save: '保存当前文档' }[
+    action
+  ];
   dialog(
     label,
     info('工程 ID', s.project) +
@@ -1281,6 +1600,13 @@ async function operate(op, v) {
     case 'profile':
       profile(v);
       break;
+    case 'collab':
+      if (!window.ewCollab?.open) throw Error('协作中心暂未加载，请刷新页面。');
+      await window.ewCollab.open({ api, refresh, notify, state: S, project });
+      break;
+    case 'architect':
+      architectDialog();
+      break;
     case 'wish':
       wish();
       break;
@@ -1297,7 +1623,7 @@ async function operate(op, v) {
         '已交付 ' +
           jobsDone() +
           ' / ' +
-          S.tasks.length +
+          currentJobs().length +
           (waiting ? ' · ' + waiting + ' 张研判工单待处理' : '') +
           (issues().length ? ' · ' + issues().length + ' 项阻断' : ''),
       );

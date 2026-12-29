@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>EdgeWright · 移动审批</title>
+    <link rel="stylesheet" href="/remote.css" />
+    <script defer src="/remote.js"></script>
+  </head>
+  <body>
+    <main>
+      <header><strong>EdgeWright</strong><span>移动审批</span></header>
+      <section id="pair">
+        <h1>查看一张交付单</h1>
+        <p>使用主机签发的移动审批凭据。此页只显示授权的单次交付，无权写入设计、下单或批准生产。</p>
+        <label
+          >配对凭据<input
+            type="password"
+            id="code"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength="80"
+        /></label>
+        <button id="connect">查看交付</button>
+      </section>
+      <section id="review" hidden>
+        <div id="scope"></div>
+        <h1 id="title"></h1>
+        <p id="details"></p>
+        <strong id="verdict"></strong>
+        <p id="summary"></p>
+        <details>
+          <summary>本次交付内容及校验摘要</summary>
+          <pre id="evidence"></pre>
+        </details>
+        <label
+          >退回意见（退回时必填）<textarea
+            id="note"
+            rows="3"
+            maxlength="1900"
+            placeholder="请指出需要核对的输入、证据或工况"
+          ></textarea>
+        </label>
+        <p id="impact"></p>
+        <p>接收仅记录本次工单。退回会安排重做并重排受影响的交付。</p>
+        <div class="row">
+          <button id="back">退回修改</button>
+          <button id="accept">接收交付</button>
+        </div>
+        <button id="leave">退出并清空此页</button>
+      </section>
+      <p role="status" id="notice"></p>
+    </main>
+  </body>
+</html>

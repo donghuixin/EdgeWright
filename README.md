@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>一个人组建硬件研发团队 · 嘉立创 EDA 专业版工作台</strong><br>
-  由你担任 CEO，按需组建原理图、Layout、结构、射频、固件、采购、测试等团队。
+  从元器件选型到首板验证，总架构师按需安排人手，你决定方案和验收。
 </p>
 
 <p align="center">
@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
+  <a href="docs/company/architect.md">总架构师</a> ·
   <a href="#添加工程师">添加工程师</a> ·
   <a href="docs/company/desktop.md">Codex / Antigravity</a> ·
   <a href="docs/company/models.md">接入模型 API</a> ·
@@ -19,14 +20,26 @@
   <a href="docs/engineering-cases.md">工程案例</a>
 </p>
 
-**用一句需求组建团队，用工程数据验证设计。** 你可以先让结构工程师给出板框和禁布区，再由 Layout 工程师摆件，最后把布局交回结构工程师检查干涉。每张工单都能追溯到负责人、输入版本、计算方法和交付结果。
+**“做一块双层低功耗蓝牙传感板，给出选型、布局布线和打样资料。”** 在工作台打开 **总架构师**，预览每个人负责的工单、为什么这样分工、还差哪些资料。应用后先跑本地检查。工单能追溯到输入版本、计算方法和交付证据。
 
-![EdgeWright 工作台，显示硬件项目和工程工单](docs/company/workbench.png)
+![双层传感板示例，11 名工程师承担 15 项职责](docs/company/architect.png)
+
+| 项目 | 总架构师建议的分工 | 先看什么 |
+|---|---|---|
+| 给 1.8 V 温度传感器选型 | 总架构师、元器件工程师、独立评审 | 引脚最坏供电、温度范围、最大电流、封装工艺与手册出处 |
+| 双层蓝牙传感板 | 一人兼任 PCB 布局和布线，两项交付依次复核 | 板框、禁布区、射频净空、全部器件位置 |
+| 八层 i.MX8 算力卡 | 分开布局、布线，另安排电源与仿真 | BGA 扇出、走线通道、参考面、叠层与时序要求 |
+
+岗位可以合并或拆分，总架构师和独立评审各自保留。默认以研发打样为终点。录屏和剪辑可以单独派工。
 
 | 我想做什么 | 从这里开始 |
 |---|---|
 | 先看一次真实操作 | [BLE 记录器改版复核 · 72 秒](https://github.com/donghuixin/EdgeWright/releases/tag/demo-v1) · [下载 1080p 视频](https://github.com/donghuixin/EdgeWright/releases/download/demo-v1/EdgeWright-demo-1080p.mp4) |
-| 从想法开始组建团队 | [输入需求、添加岗位、派工和验收](docs/company/README.md) |
+| 从想法开始组建团队 | [按需求自动分工或手动合拆](docs/company/architect.md) · [22 个岗位的职责与交接](docs/company/engineering-roles.md) |
+| 先把关键器件选对 | [用订货号和数据手册比较 TMP117 与 TMP116](docs/company/selection.md) |
+| 组织协作、改派和会签 | [工作台入门](docs/company/README.md) · [会话、设计记忆、定时运行和人工接管](docs/company/collaboration.md) |
+| 管理模型和异地协作 | [Token、成本与额度](docs/company/usage.md) · [远程工作节点与手机审批](docs/company/remote.md) |
+| 维护工作台 | [项目架构与验证边界](docs/company/plan.md) · [自动测试、发布、升级与回退](docs/company/release.md) |
 | 用现有 AI 桌面端处理工单 | [生成 MCP 配置并验证连接](docs/company/desktop.md) |
 | 为每位工程师指定不同模型 | [OpenAI、Claude、Gemini、兼容网关和本机模型](docs/company/models.md) |
 | 用自己的电路做复核 | [嘉立创 EDA 专业版](docs/company/lceda.md) · [编辑器同步](docs/eda-sync.md) · [数据格式](docs/company/README.md#数据契约) |
@@ -43,6 +56,19 @@ python -m edgewright serve --open -w ./lab-pair
 ```
 
 打开工序图，依次检查 **板框与禁布区 → 双层板布局提案 → 复核板框与摆件**。示例使用合成蓝图，虚线表示网络关系。`-w` 指定项目目录。示例只需生成一次，重新打开项目时直接运行最后一行。按 Ctrl+C 停止服务。
+
+### 用自己的需求组队
+
+换一个项目目录，在工作台点 **总架构师 → 预览推荐分工 → 应用方案并派工**。也可以直接试跑选型。下面的示例使用手册参数和假设工况，缺失的实时库存、报价和实测数据会保留为待核实项。
+
+```bash
+python -m edgewright put selection example/selection.json -w ./u3
+python -m edgewright architect "仅选型，比较 TMP117 与 TMP116" --apply -w ./u3
+python -m edgewright run -w ./u3
+python -m edgewright serve --open -w ./u3
+```
+
+在 **协作中心**，可以让结构与 Layout 讨论板边间隙，再请独立评审复核。要持续处理本地任务，在另一个终端执行 `python -m edgewright watch -w ./u3`。退出监听会保留记录和待办。
 
 ## 添加工程师
 
@@ -81,7 +107,7 @@ python -m edgewright status -w ./sensor
 
 ## 哪些工作会调用模型
 
-22 个内置岗位共享 27 项本地工具，涵盖预算、几何、规则检查、代码生成和交付整理。`run` 默认只执行本地工具。用现有输入重算功耗、检查封装或比对针脚时，无需模型。只有需要解释取舍、分析资料或提出方案时，才派发 **专业研判**。
+22 个内置岗位共享 29 项本地工具，涵盖预算、几何、规则检查、代码生成和交付整理。`run` 默认只执行本地工具。用现有输入重算功耗、检查封装或比对针脚时，无需模型。只有需要解释取舍、分析资料或提出方案时，才派发 **专业研判**。
 
 | 任务 | 负责岗位 | 本地工具示例 |
 |---|---|---|

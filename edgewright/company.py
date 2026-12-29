@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import __version__, models
+from . import __version__, models, usage
 from .catalog import ACTIONS, ROLES, clean, digest, encode, find_role, key, skills_for
 
 SCHEMA = """
@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY, agent TEXT REFERENCES agents(id), action TEXT, title TEXT,
     source TEXT, deps TEXT, resource TEXT, state TEXT DEFAULT 'queued', attempt INTEGER DEFAULT 0,
     run TEXT, verdict TEXT, summary TEXT, sha256 TEXT, decision TEXT, feedback TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS rd_tasks (
+    task INTEGER PRIMARY KEY REFERENCES tasks(id), plan TEXT NOT NULL, duty TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, task INTEGER REFERENCES tasks(id), attempt INTEGER, worker TEXT,
     secret TEXT, until REAL, packet_sha TEXT, result_sha TEXT, error TEXT, started REAL, ended REAL);
@@ -64,12 +67,26 @@ def tasks(db):
         t = dict(r)
         t["deps"] = json.loads(t["deps"])
         result[t["id"]] = t
+    for rd in db.execute("SELECT * FROM rd_tasks"):
+        result[rd["task"]].update(
+            duty=rd["duty"], plan=rd["plan"], active=bool(rd["active"])
+        )
+    for hold in db.execute(
+        "SELECT * FROM holds WHERE until IS NULL OR until>?", (time.time(),)
+    ):
+        result[hold["task"]]["hold"] = dict(hold)
     return result
 
 
 def blocked(t, graph, agents, sources):
     if t["state"] != "queued":
         return ""
+    if not t.get("active", True):
+        return "分工已变更"
+    if any(not graph[i].get("active", True) for i in t["deps"]):
+        return "前置分工已变更"
+    if t.get("hold"):
+        return t["hold"]["reason"]
     if agents[t["agent"]]["paused"]:
         return "负责人已暂停"
     if t["source"] and t["source"] not in sources:
@@ -105,11 +122,26 @@ def fail(db, run, task, reason):
 def invalidate(db, ids, reason):
     # Dependencies always point to lower IDs; one topological pass finds all descendants.
     for i, t in tasks(db).items():
+        if not t.get("active", True) or t["state"] == "superseded":
+            ids.discard(i)
+            continue
         if i not in ids and ids.isdisjoint(t["deps"]):
             continue
         ids.add(i)
         if t["state"] == "running":
             raise ValueError(f"#{i} 仍在执行，请等待完成")
+        vote = db.execute("SELECT subject FROM votes WHERE task=?", (i,)).fetchone()
+        if vote and vote["subject"] in ids:
+            db.execute(
+                "UPDATE tasks SET state='superseded',summary='评审基线已变化' WHERE id=?",
+                (i,),
+            )
+            continue
+        db.execute("DELETE FROM holds WHERE task=?", (i,))
+        db.execute(
+            "UPDATE asks SET answered=-1 WHERE task=? AND answered IS NULL", (i,)
+        )
+        db.execute("UPDATE votes SET vote=NULL WHERE task=?", (i,))
         db.execute(
             """UPDATE tasks SET state='queued',run=NULL,verdict=NULL,summary=NULL,
                    sha256=NULL,decision=NULL WHERE id=?""",
@@ -133,13 +165,16 @@ def read_verified(path, expected):
 
 class Company:
     def __init__(self, workspace="."):
+        from . import collab
+
         self.workspace = Path(workspace).expanduser().resolve()
         self.root = self.workspace / ".edgewright" / "company"
         self.root.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + collab.SCHEMA)
         # BEGIN IMMEDIATE serializes the idempotent upgrade of pre-profile workspaces.
         with self.db() as db:
+            usage.setup(db)
             if not any(
                 row["name"] == "profile"
                 for row in db.execute("PRAGMA table_info(agents)")
@@ -254,8 +289,20 @@ class Company:
             raise ValueError("工程输入必须是 JSON 对象")
         sha = digest(value)
         old = db.execute("SELECT * FROM inputs WHERE id=?", (source,)).fetchone()
+        if old and source.startswith("rd-spec-") and old["sha256"] != sha:
+            raise ValueError("总架构师分工快照为只读，请重新规划")
         if old and old["sha256"] == sha:
             return {"revision": old["revision"], "invalidated": []}
+        current = db.execute("SELECT value FROM meta WHERE id='rd_plan'").fetchone()
+        if current:
+            rd = json.loads(current["value"])
+            from .architect import affected, retire
+
+            if not rd.get("stale") and affected(db, rd, source, value):
+                retire(db, rd)
+                rd["stale"] = True
+                db.execute("UPDATE meta SET value=? WHERE id='rd_plan'", (encode(rd),))
+                event(db, "stale", "研发需求、层数或分工范围变化，请总架构师重新规划")
         version = old["revision"] + 1 if old else 1
         affected = invalidate(
             db,
@@ -294,7 +341,7 @@ class Company:
         ):
             raise ValueError("前置任务须为工单编号列表")
         graph = tasks(db)
-        if any(i not in graph for i in after):
+        if any(i not in graph or not graph[i].get("active", True) for i in after):
             raise ValueError("不存在的前置工单")
         if action == "audit" and (
             not after or any(graph[i]["agent"] == agent for i in after)
@@ -334,7 +381,9 @@ class Company:
             }
             for t in graph.values():
                 t["waiting"] = blocked(t, graph, agents, sources)
+            meta = dict(db.execute("SELECT * FROM meta"))
             return dict(
+                rd_plan=json.loads(meta.pop("rd_plan", "null")),
                 name=self.workspace.name,
                 owner="用户",
                 version=__version__,
@@ -343,7 +392,7 @@ class Company:
                 agents=list(agents.values()),
                 tasks=list(graph.values()),
                 inputs=sources,
-                meta=dict(db.execute("SELECT * FROM meta")),
+                meta=meta,
                 events=rows(db, "SELECT * FROM events ORDER BY id DESC LIMIT 120"),
             )
 
@@ -409,6 +458,8 @@ class Company:
             reap(db)
             graph = tasks(db)
             t = graph[task]
+            if not t.get("active", True) or t["state"] == "superseded":
+                raise ValueError("旧版工单仅保留历史，请在新分工处理")
             if expected is not None and expected != t["run"]:
                 raise ValueError("工单已变化，请刷新后核对")
             if decision in ("return", "retry"):
@@ -426,9 +477,16 @@ class Company:
                     continue
                 seen.add(i)
                 dep = graph[i]
-                if dep["state"] != "done" or dep["verdict"] == "block":
+                if (
+                    not dep.get("active", True)
+                    or dep["state"] != "done"
+                    or dep["verdict"] == "block"
+                ):
                     raise ValueError(f"#{i} 未完成或存在阻断，不能验收")
                 self._evidence(db, dep)
+                from .collab import gate
+
+                gate(db, i, dep["run"])
                 queue.extend(dep["deps"])
             db.execute("UPDATE tasks SET decision='accepted' WHERE id=?", (task,))
             event(
@@ -441,7 +499,11 @@ class Company:
             return {"accepted": task, "sha256": t["sha256"]}
 
     def claim(self, worker="host", task=None, lease=900, *, exact=False):
-        if worker not in ("host", "local", "bound"):
+        from . import collab
+
+        if worker == "human" and type(task) is not int:
+            raise ValueError("人工接管需指定工单")
+        if worker not in ("host", "local", "bound", "human"):
             models.ensure(worker)
         if type(lease) is not int or not 1 <= lease <= 86400:
             raise ValueError("执行方式或领取时长不合法")
@@ -457,6 +519,10 @@ class Company:
                     worker != "local"
                 ):
                     continue
+                if worker == "human":
+                    if t.get("hold", {}).get("kind") != "human":
+                        continue
+                    t = dict(t, hold=None)
                 if blocked(t, graph, agents, sources):
                     continue
                 agent = agents[t["agent"]]
@@ -466,15 +532,26 @@ class Company:
                     if binding == "host":
                         continue
                     chosen = binding
-                elif worker != "local" and binding != worker:
+                elif worker not in ("local", "human") and binding != worker:
                     if exact or worker != "codex" or binding != "host":
                         continue
                 model_info = None
-                if chosen not in ("host", "local"):
+                try:
+                    usage.check(db, agent["id"], chosen)
+                except usage.QuotaExceeded as exc:
+                    if task is not None:
+                        raise
+                    db.execute(
+                        "INSERT OR REPLACE INTO holds VALUES(?,?,?, ?,NULL)",
+                        (i, "quota", str(exc), time.time() + 15),
+                    )
+                    continue
+                db.execute("DELETE FROM holds WHERE task=?", (i,))
+                if chosen not in ("host", "local", "human"):
                     cfg = models.resolve(chosen)
                     model_info = {k: cfg[k] for k in ("id", "provider", "model")}
                     model_info["fingerprint"] = digest(cfg)
-                spec = catalog(db)[agent["role"]]
+                spec = ROLES[t["duty"]] if "duty" in t else catalog(db)[agent["role"]]
                 nonce, run = secrets.token_hex(24), uuid.uuid4().hex
                 now = time.time()
                 attempt = t["attempt"] + 1
@@ -497,6 +574,9 @@ class Company:
                         skills=skills_for(spec),
                         upstream=[self._evidence(db, graph[p]) for p in t["deps"]],
                     )
+                    if chosen != "local":
+                        packet["conversation"] = collab.context(db, t)
+                        collab.agent_space(self, agent["id"])
                     folder = self.root / "runs" / run
                     folder.mkdir(parents=True)
                     write_new(folder / "packet.json", packet)
@@ -525,6 +605,8 @@ class Company:
                     "UPDATE tasks SET state='running',attempt=?,run=? WHERE id=?",
                     (attempt, run, i),
                 )
+                if chosen not in ("human", "local"):
+                    usage.reserve(db, packet, chosen)
                 event(db, "running", f"{chosen} · 第 {attempt} 次", i, t["agent"])
                 return dict(run=run, token=nonce, until=now + lease, packet=packet)
             return None
@@ -550,8 +632,16 @@ class Company:
             return until
 
     def complete(self, run, token, answer):
+        from .collab import react
         from .handoff import unpack
 
+        with self.db() as db:
+            r = self._auth(db, run, token)
+            if r["worker"] == "local":
+                raise ValueError("不能替代工程工具提交结果")
+            result = react(db, tasks(db)[r["task"]], answer)
+            if result:
+                return result
         data = unpack(answer)
         return self._finish(
             run,
@@ -565,7 +655,12 @@ class Company:
         with self.db() as db:
             graph = tasks(db)
             t = graph[task]
-            if t["state"] != "done" or t["run"] != expected or t["action"] != "consult":
+            if (
+                not t.get("active", True)
+                or t["state"] != "done"
+                or t["run"] != expected
+                or t["action"] != "consult"
+            ):
                 raise ValueError("需要已完成的当前研判提案")
             seen, queue = set(), [task]
             while queue:
@@ -576,6 +671,9 @@ class Company:
                 if graph[i]["state"] != "done" or graph[i]["verdict"] == "block":
                     raise ValueError("提案上游有阻断，请先修订")
                 self._evidence(db, graph[i])
+                from .collab import gate
+
+                gate(db, i, graph[i]["run"])
                 queue.extend(graph[i]["deps"])
             proposal = self._evidence(db, t)["result"]["data"].get("proposal")
             if not proposal:
@@ -605,13 +703,17 @@ class Company:
             raise ValueError("该研判工单尚未就绪或已被领取")
         try:
             return self.complete(
-                ticket["run"], ticket["token"], advise(ticket["packet"])
+                ticket["run"],
+                ticket["token"],
+                usage.invoke(self, ticket["packet"], advise),
             )
         except Exception as exc:
             with self.db() as db:
                 current = one(db, "SELECT ended FROM runs WHERE id=?", ticket["run"])
                 if not current["ended"]:
-                    fail(db, ticket["run"], task, str(exc)[:900])
+                    from .collab import waiting_failure
+
+                    waiting_failure(db, ticket["run"], exc)
             raise
 
     def _finish(self, run, token, result, *, advisory=False):
@@ -642,10 +744,13 @@ class Company:
                 "UPDATE tasks SET state='done',verdict=?,summary=?,sha256=? WHERE id=? AND run=?",
                 (result["verdict"], result["summary"], sha, r["task"], run),
             )
+            from .collab import delivered
+
+            delivered(db, packet, result)
             event(db, "done", result["summary"], r["task"], packet["agent"]["id"])
             return {"task": r["task"], "verdict": result["verdict"], "sha256": sha}
 
-    def run(self, jobs=4, model=None, max_turns=1):
+    def run(self, jobs=4, model=None, max_turns=1, *, stats=None):
         if type(jobs) is not int or not 1 <= jobs <= 32:
             raise ValueError("并行度为 1 到 32")
         if model in ("host", "local"):
@@ -670,12 +775,14 @@ class Company:
                             item = self.claim(model)
                             if item:
                                 max_turns -= 1
+                                if stats is not None:
+                                    stats["turns"] = stats.get("turns", 0) + 1
                 if not item:
                     return
                 run, token, packet = item["run"], item["token"], item["packet"]
                 try:
                     if packet["task"]["action"] == "consult":
-                        self.complete(run, token, advise(packet))
+                        self.complete(run, token, usage.invoke(self, packet, advise))
                     else:
                         self._finish(
                             run, token, execute(packet, self.root / "runs" / run)
@@ -684,12 +791,9 @@ class Company:
                     with self.db() as db:
                         r = one(db, "SELECT ended FROM runs WHERE id=?", run)
                         if not r["ended"]:
-                            fail(
-                                db,
-                                run,
-                                packet["task"]["id"],
-                                f"{type(exc).__name__} · {exc}"[:1200],
-                            )
+                            from .collab import waiting_failure
+
+                            waiting_failure(db, run, exc)
 
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             futures = [pool.submit(drain) for _ in range(jobs)]

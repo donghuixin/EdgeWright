@@ -1,16 +1,50 @@
 """Small shared boundary for the desktop UI and hosted MCP tools."""
 
+from edgewright_mcp.config import atomic_write_json
+from edgewright_mcp.native import CliLcedaBackend, operate
+from edgewright_mcp.transaction import snapshot_fingerprint
+
 from .planning import demo, suggest, wish
 from .workflow import propose, schedule
-from edgewright_mcp.native import CliLcedaBackend, operate
-from edgewright_mcp.config import atomic_write_json
-from edgewright_mcp.transaction import snapshot_fingerprint
 
 
 def request(company, action, data=None, *, owner=False):
     p = data or {}
     if action == "status":
         return company.status()
+    if action in ("usage", "limit") and (owner or action == "usage"):
+        from . import usage
+
+        if action == "usage":
+            return usage.report(company)
+        return usage.set_limit(company, **p)
+    if owner and action == "space":
+        from .collab import manifest
+
+        return manifest(company, p["agent"])
+    if action == "checkpoint":
+        from .collab import checkpoint
+
+        return checkpoint(company, **p)
+    if owner and action in (
+        "hub",
+        "post",
+        "ask",
+        "reply",
+        "transfer",
+        "takeover",
+        "resume_task",
+        "human",
+        "panel",
+        "discuss",
+        "remember",
+        "alarm",
+        "cancel_alarm",
+        "signal",
+    ):
+        from .collab import dispatch
+
+        return dispatch(company, action, p)
     if action == "new":
         return {"agent": company.new(**p)}
     if action == "specialize":
@@ -21,6 +55,10 @@ def request(company, action, data=None, *, owner=False):
         return company.put(**p)
     if action == "get":
         return company.get(p["source"])
+    if action in ("architect", "staff"):
+        from .architect import preview, staff
+
+        return (preview if action == "architect" else staff)(company, **p)
     if action == "suggest":
         return {"roles": suggest(p["text"])}
     if action == "wish":
@@ -73,9 +111,13 @@ async def render_page(cli, company, session, snap):
         minY=math.floor(min(ys) - pad),
         maxY=math.ceil(max(ys) + pad),
     )
-    args = dict(project=snap["project"], document=snap["document"], region=region, width=2600)
+    args = dict(
+        project=snap["project"], document=snap["document"], region=region, width=2600
+    )
     result = await cli.run_script("preview.js", args, session)
-    if result.get("document") != snap["document"] or not result.get("png", "").startswith("iVBOR"):
+    if result.get("document") != snap["document"] or not result.get(
+        "png", ""
+    ).startswith("iVBOR"):
         raise ValueError("原生预览未返回目标图页 PNG")
     atomic_write_json(preview_path(company, snap), result)
     return result["title"]
@@ -92,7 +134,9 @@ async def native(company, action, data):
         result["sync"] = company.put(result["type"], result)
         if result["type"] == "page":
             try:
-                result["preview_title"] = await render_page(cli, company, data["session"], result)
+                result["preview_title"] = await render_page(
+                    cli, company, data["session"], result
+                )
             except (RuntimeError, ValueError, OSError, KeyError) as exc:
                 result["preview_error"] = str(exc)[:230]
     return result

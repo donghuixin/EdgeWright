@@ -57,6 +57,9 @@ def parser():
     keys.add_argument("--key-env", help="密钥所在的环境变量名")
     keys.add_argument("--no-key", action="store_true", help="仅用于免密回环服务")
     add.add_argument("--timeout", type=int, default=120)
+    add.add_argument("--input-per-million", type=float)
+    add.add_argument("--output-per-million", type=float)
+    add.add_argument("--currency", default="USD")
     add.add_argument("--replace", action="store_true")
     for operation, label in (
         ("remove", "删除配置"),
@@ -78,6 +81,70 @@ def parser():
         p.add_argument("agent")
         if name == "note":
             p.add_argument("text")
+    command("usage", "查看当前项目模型用量与费用")
+    p = command("limit", "设置或清除项目、工程师、模型配置的额度")
+    p.add_argument(
+        "--scope", choices=("project", "profile", "agent"), default="project"
+    )
+    p.add_argument("--target", default="")
+    p.add_argument("--max-calls", type=int)
+    p.add_argument("--max-tokens", type=int)
+    p.add_argument("--max-cost", type=float)
+    p.add_argument("--currency", default="USD")
+    p.add_argument("--clear", action="store_true")
+    p = command("watch", "常驻调度，默认仅本地工具")
+    p.add_argument("--poll", type=float, default=3)
+    p.add_argument("--once", action="store_true")
+    p.add_argument("--model", choices=("bound",))
+    p.add_argument("--max-turns", type=int, default=0)
+    p.add_argument("--jobs", type=int, default=4)
+    p = command("team", "工程协作、交接、会签、定时和记忆")
+    p.add_argument(
+        "op",
+        choices=(
+            "hub",
+            "post",
+            "ask",
+            "reply",
+            "transfer",
+            "takeover",
+            "resume_task",
+            "human",
+            "panel",
+            "discuss",
+            "remember",
+            "alarm",
+            "cancel_alarm",
+            "signal",
+            "space",
+            "checkpoint",
+        ),
+    )
+    p.add_argument("--body", default="")
+    p.add_argument("--agent")
+    p.add_argument("--task", type=int)
+    p.add_argument("--id", type=int)
+    p.add_argument("--run")
+    p.add_argument("--send", action="store_true")
+    p.add_argument("--query", default="")
+    p.add_argument("--kind", choices=("decision", "lesson"), default="decision")
+    p.add_argument("--source", default="")
+    p.add_argument("--delay", type=int, default=60)
+    p.add_argument("--period", type=int, default=0)
+    p.add_argument("--key")
+    p.add_argument("--reviewers", nargs="+")
+    p = command("architect", "由总架构师按首板需求分工，默认只预览")
+    p.add_argument("text", nargs="?", default="", help="研发目标，留空按项目输入规划")
+    p.add_argument(
+        "--mode",
+        choices=("auto", "merge", "split"),
+        default="auto",
+        help="布局/布线合拆策略",
+    )
+    p.add_argument("--groups", help="完整分组 JSON 文件，二维岗位 ID 数组")
+    p.add_argument(
+        "--apply", action="store_true", help="按当前输入创建或更新本项目研发分工"
+    )
     p = command("wish", "从产品愿望组队，默认仅派工，可预览")
     p.add_argument("text")
     p.add_argument("--roles", nargs="+")
@@ -176,6 +243,9 @@ def dispatch(a):
             base_url=a.base_url,
             key_env="" if a.no_key else a.key_env,
             timeout=a.timeout,
+            input_per_million=a.input_per_million,
+            output_per_million=a.output_per_million,
+            currency=a.currency,
             replace=a.replace,
         )
     if cmd == "eda":
@@ -186,6 +256,82 @@ def dispatch(a):
     if cmd == "wish" and a.preview:
         return {"roles": a.roles or suggest(a.text)}
     c = Company(getattr(a, "workspace", "."))
+    if cmd == "watch":
+        from .runner import watch
+
+        return watch(
+            c,
+            poll=a.poll,
+            once=a.once,
+            jobs=a.jobs,
+            model=a.model,
+            max_turns=a.max_turns,
+        )
+    if cmd in ("team", "limit", "usage"):
+        from .service import request
+
+        if cmd == "usage":
+            return request(c, "usage")
+        if cmd == "limit":
+            has_value = any(
+                n is not None for n in (a.max_calls, a.max_tokens, a.max_cost)
+            )
+            if a.clear == has_value:
+                raise ValueError("请指定额度或单独使用 --clear 清除该条额度")
+            return request(
+                c,
+                "limit",
+                dict(
+                    scope=a.scope,
+                    target=a.target,
+                    max_calls=a.max_calls,
+                    max_tokens=a.max_tokens,
+                    max_cost=a.max_cost,
+                    currency=a.currency,
+                ),
+                owner=True,
+            )
+        params = {"body": a.body, "task": a.task, "agent": a.agent or ""}
+        if a.op == "hub":
+            params = {"q": a.query, "room": a.agent or "", "task": a.task}
+        elif a.op == "remember":
+            params = {
+                "body": a.body,
+                "kind": a.kind,
+                "task": a.task,
+                "source": a.source,
+            }
+        elif a.op == "post":
+            params.update(room=a.agent or "team", send=a.send)
+        elif a.op == "ask":
+            params.update(target=a.agent or "owner")
+        elif a.op == "reply":
+            params.update(question=a.id)
+        elif a.op == "alarm":
+            params.update(delay=a.delay, period=a.period)
+        elif a.op == "cancel_alarm":
+            params.update(id=a.id)
+        elif a.op == "signal":
+            params.update(key=a.key, body=a.body or a.key)
+        elif a.op in ("panel", "discuss"):
+            params.update(reviewers=a.reviewers)
+        elif a.op == "checkpoint":
+            params = {
+                "run": a.run,
+                "token": os.environ.get("EW_TOKEN", ""),
+                "body": a.body,
+            }
+        return request(c, a.op, params, owner=True)
+    if cmd == "architect":
+        from .architect import preview, staff
+
+        groups = json.loads(Path(a.groups).read_text("utf-8-sig")) if a.groups else None
+        plan = preview(c, text=a.text, mode=a.mode, groups=groups)
+        if not a.apply:
+            return plan
+        return staff(
+            c, text=a.text, mode=a.mode, groups=groups, fingerprint=plan["fingerprint"]
+        )
     if cmd == "adopt":
         return c.adopt(a.task, a.expected, a.previous)
     if cmd == "archive":

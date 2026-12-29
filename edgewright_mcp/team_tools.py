@@ -12,11 +12,15 @@ def register(mcp):
         workdir: str,
         action: Literal[
             "status",
+            "usage",
+            "checkpoint",
             "new",
             "specialize",
             "member",
             "suggest",
             "wish",
+            "architect",
+            "staff",
             "demo",
             "put",
             "get",
@@ -30,6 +34,9 @@ def register(mcp):
         params: dict[str, Any] | None = None,
     ) -> dict:
         """EdgeWright 本地硬件团队。先读 status 获取岗位、输入及工单。new {role,name?,profile?}，member {agent,profile} 绑定本机已有配置，默认 host。
+        研发打样用 architect {text,mode?} 预览，mode 为 auto/merge/split。可用 groups 二维职责数组改组。
+        staff {text,mode,groups?,fingerprint} 按已确认的方案派工。只有用户要求时才改组。
+        checkpoint {run,token,body} 保存当前研判断点，usage 查看用量。
         wish {text,roles?}，assign {agent,action,title?,source?,after?}，put {source,value}，
         propose 推荐工单，schedule {fingerprint,selected?} 应用计划。run {jobs?} 仅执行离线工具，show {task}。验收保留给用户。"""
         return request(Company(workdir), action, params)

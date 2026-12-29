@@ -68,7 +68,9 @@ def inspect_fit(placement):
         l, b, r, t = x - dx, y - dy, x + dx, y + dy
         if not (0 <= l < r <= env["width_mm"] and 0 <= b < t <= env["height_mm"]):
             issues.append(f"{ref} 越出板框")
-        for a1, b1, a2, b2, label in boxes + [[*k, "禁布区"] for k in env["keepouts_mm"]]:
+        for a1, b1, a2, b2, label in boxes + [
+            [*k, "禁布区"] for k in env["keepouts_mm"]
+        ]:
             if min(r, a2) > max(l, a1) and min(t, b2) > max(b, b1):
                 issues.append(f"{ref} 与 {label} 相交")
         boxes.append((l, b, r, t, ref))
@@ -85,11 +87,27 @@ def execute(packet, workdir):
     action = packet["task"]["action"]
     d = next(iter(packet["inputs"].values()), {})
     prev = packet["upstream"]
+    if action == "charter":
+        if not d.get("groups") or not d.get("jobs"):
+            raise ValueError("请先使用总架构师生成分工方案")
+        return output(
+            d,
+            f"{d['focus']} · {len(d['groups'])} 人 · {len(d['jobs'])} 单 · {len(d['gaps'])} 项待补",
+        )
+    if action == "select_parts":
+        from .selection import select_parts
+
+        result = select_parts(d)
+        return output(result, result["summary"], result["status"])
     if action in ("pcb_review", "page_review"):
         from collections import Counter
+
         from edgewright_mcp.transaction import snapshot_fingerprint
 
-        if d["snapshot_hash"] != snapshot_fingerprint(d) or action != d["type"] + "_review":
+        if (
+            d["snapshot_hash"] != snapshot_fingerprint(d)
+            or action != d["type"] + "_review"
+        ):
             raise ValueError("快照指纹或文档类型不匹配")
         refs = Counter(p["reference"] for p in d["parts"])
         summary = d["summary"]
@@ -121,14 +139,18 @@ def execute(packet, workdir):
         )
         verdict = (
             "block"
-            if duplicates or summary.get("pin_read_errors") or summary.get("unmapped_pins")
+            if duplicates
+            or summary.get("pin_read_errors")
+            or summary.get("unmapped_pins")
             else "review"
         )
         if action == "pcb_review":
             lengths = Counter()
             for tr in d["geometry"]["tracks"]:
                 if tr.get("net"):
-                    lengths[tr["net"]] += math.hypot(tr["x2_mm"] - tr["x1_mm"], tr["y2_mm"] - tr["y1_mm"])
+                    lengths[tr["net"]] += math.hypot(
+                        tr["x2_mm"] - tr["x1_mm"], tr["y2_mm"] - tr["y1_mm"]
+                    )
             result["straight_mm_by_net"] = {k: round(v, 4) for k, v in lengths.items()}
             result["scope"] = "仅统计有网名的直线段，不计弧线和过孔，不含阻抗或时序签核"
             if summary.get("ratline_count"):
@@ -138,14 +160,20 @@ def execute(packet, workdir):
                 f"{len(d['parts'])} 个器件 · {len(lengths)} 个直线网络 · {summary.get('ratline_count')} 根飞线",
                 verdict,
             )
-        result["wire_nets"] = dict(Counter(p.get("net") or "(无名)" for p in d["geometry"]["wires"]))
+        result["wire_nets"] = dict(
+            Counter(p.get("net") or "(无名)" for p in d["geometry"]["wires"])
+        )
         result["pin_count"] = len(d["pin_map"])
-        return output(result, f"{len(refs)} 个位号 · {summary['wire_count']} 组导线 · 待 ERC 复核", verdict)
+        return output(
+            result,
+            f"{len(refs)} 个位号 · {summary['wire_count']} 组导线 · 待 ERC 复核",
+            verdict,
+        )
     if action == "requirements":
         text = clean(d["wish"], 8000)
         values = re.findall(
-            r"\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?){0,2}\s*"
-            r"(?:mm|cm|mAh|[munµμ]?[AVW]|[MkG]?Hz|dBm|dB|小时|个月|天|层|元|℃|°C|%)",
+            r"(?:(?:>=|<=|≥|≤|>|<|≈|=)\s*)?[+\-−]?\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?){0,2}\s*"
+            r"(?:mm|cm|mAh|[munµμ]?[AVW]|[MkG]?Hz|dBm|dB|hours?\b|hrs?\b|h(?![a-z])|小时|个月|天|层|元|℃|°C|%)",
             text,
             re.I,
         )
@@ -159,6 +187,10 @@ def execute(packet, workdir):
             ]
             if not re.search(pattern, text, re.I)
         ]
+        if not questions and len(values) < 4:
+            questions.append(
+                "请核实未量化的条件与验收方法，已提到的关键词不代表指标齐全。"
+            )
         return output(
             {"wish": text, "mentions": values, "questions": questions},
             f"{len(values)} 处量值 · {len(questions)} 个待确认项",
@@ -169,7 +201,9 @@ def execute(packet, workdir):
         if action == "link":
             metric = data["checks"]["link.margin"]
             return checked(
-                metric, f"链路余量 {metric['value']:.2f} dB · 目标 ≥ {metric['limit']} dB", metric["passed"]
+                metric,
+                f"链路余量 {metric['value']:.2f} dB · 目标 ≥ {metric['limit']} dB",
+                metric["passed"],
             )
         n = len(data["failed"])
         verdict = (
@@ -187,7 +221,11 @@ def execute(packet, workdir):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         errors = mod.compare(d)
-        return checked({"errors": errors}, f"{len(d['mating'])} 对触点 · {len(errors)} 处错误", not errors)
+        return checked(
+            {"errors": errors},
+            f"{len(d['mating'])} 对触点 · {len(errors)} 处错误",
+            not errors,
+        )
     if action in {"blueprint", "interfaces"}:
         data = check_blueprint(d["blueprint"])
         nets = {}
@@ -200,12 +238,18 @@ def execute(packet, workdir):
             data["passed"],
         )
     if action == "pinout":
-        data = cross_check_pinout(d["part"], parse_pin_table_text(d["datasheet_pin_text"]), d["visual_pins"])
-        return checked(data, f"{d['part']} · {data['pin_count']} 脚交叉检查", data["matched"])
+        data = cross_check_pinout(
+            d["part"], parse_pin_table_text(d["datasheet_pin_text"]), d["visual_pins"]
+        )
+        return checked(
+            data, f"{d['part']} · {data['pin_count']} 脚交叉检查", data["matched"]
+        )
     if action == "footprint":
         data = generate_ipc7351_footprint(d)
         return output(
-            data, f"{len(data['pads'])} 焊盘 · {len(data['paste_windows'])} 锡膏窗 · 待核对", "review"
+            data,
+            f"{len(data['pads'])} 焊盘 · {len(data['paste_windows'])} 锡膏窗 · 待核对",
+            "review",
         )
     if action == "derating":
         data = verify_interval_circuit("mlcc_derating", d)
@@ -216,8 +260,13 @@ def execute(packet, workdir):
         )
     if action in {"transient", "filter"}:
         data = run_spice_verification(
-            "rc_lowpass_ac" if action == "filter" else "rail_load_step", d, workdir=workdir
+            "rc_lowpass_ac" if action == "filter" else "rail_load_step",
+            d,
+            workdir=workdir,
         )
+        if data.get("status") == "pass" and not data.get("checks"):
+            data["status"] = "review"
+            data["note"] = "没有验收门限，仅完成计算"
         metric, unit = ("enbw_hz", "Hz") if action == "filter" else ("droop_mv", "mV")
         return output(
             data,
@@ -227,17 +276,27 @@ def execute(packet, workdir):
     if action == "envelope":
         env = bounds(d)
         return output(
-            env, f"{env['width_mm']:g} × {env['height_mm']:g} mm · {len(env['keepouts_mm'])} 个禁布区"
+            env,
+            f"{env['width_mm']:g} × {env['height_mm']:g} mm · {len(env['keepouts_mm'])} 个禁布区",
         )
     if action == "place":
         env = bounds(d)
-        if any(p["action"] == "envelope" for p in prev) and env != upstream(packet, "envelope"):
+        if any(p["action"] == "envelope" for p in prev) and env != upstream(
+            packet, "envelope"
+        ):
             raise ValueError("结构交付与当前板框不一致")
         bp = d["blueprint"]
         if not check_blueprint(bp)["passed"]:
             raise ValueError("原理图蓝图检查失败，请先修订输入")
-        data = plan_two_layer_board(bp, board_width_mm=env["width_mm"], board_height_mm=env["height_mm"])
-        data.update(envelope=env, components=bp["components"], board=bp["name"], rails=bp["rails"])
+        data = plan_two_layer_board(
+            bp, board_width_mm=env["width_mm"], board_height_mm=env["height_mm"]
+        )
+        data.update(
+            envelope=env,
+            components=bp["components"],
+            board=bp["name"],
+            rails=bp["rails"],
+        )
         data["fit"] = fit = inspect_fit(data)
         return checked(
             data,
@@ -246,28 +305,44 @@ def execute(packet, workdir):
         )
     if action == "fit":
         data = inspect_fit(upstream(packet, "place"))
-        return checked(data, f"{data['count']} 个包围盒 · {len(data['issues'])} 处问题", not data["issues"])
+        return checked(
+            data,
+            f"{data['count']} 个包围盒 · {len(data['issues'])} 处问题",
+            not data["issues"],
+        )
     if action == "alignment":
         data = align_coordinate_pairs(d["pairs"], anchors=d["anchors"])
         limit = float(d["tolerance_mm"])
         if limit <= 0:
             raise ValueError("装配公差必须为正数")
         data.update(
-            tolerance_mm=limit, exceeded=[k for k, v in data["parts"].items() if v["residual_mm"] > limit]
+            tolerance_mm=limit,
+            exceeded=[k for k, v in data["parts"].items() if v["residual_mm"] > limit],
         )
-        return checked(data, f"公差 {limit:g} mm · {len(data['exceeded'])} 处超差", not data["exceeded"])
+        return checked(
+            data,
+            f"公差 {limit:g} mm · {len(data['exceeded'])} 处超差",
+            not data["exceeded"],
+        )
     if action == "corridor":
         data = plan_corridors(d["corridors"], d["net_groups"])
         n = len(data["over_capacity"]) + len(data["via_over_budget"])
         return checked(data, f"{len(data['corridors'])} 条通道 · {n} 项超预算", not n)
     if action == "route":
         data = generate_group_routing(d["group_route"], stackup=d["stackup"])
-        return output(data, f"{len(data['tracks'])} 条线段 · {len(data['vias'])} 个过孔 · 待 DRC", "review")
+        conflicts = len(data.get("clearance_violations", []))
+        return output(
+            data,
+            f"{len(data['tracks'])} 条线段 · {conflicts} 处直线净距冲突 · 待 DRC",
+            "block" if conflicts else "review",
+        )
     if action in {"pinmux", "firmware"}:
         if action == "pinmux":
             data = solve_pinmux(d["mcu"], d["signals"])
             return output(
-                data, f"交叉数 {data['baseline_crossings']} → {data['optimized_crossings']}", "review"
+                data,
+                f"交叉数 {data['baseline_crossings']} → {data['optimized_crossings']}",
+                "review",
             )
         source = upstream(packet, "pinmux")
         if source != solve_pinmux(d["mcu"], d["signals"]):
@@ -281,15 +356,19 @@ def execute(packet, workdir):
         data = audit_bom_and_cpl(d["bom_rows"], cpl_rows=d["cpl_rows"])
         return output(
             data,
-            f"基础 {data['basic_count']} · 扩展 {data['extended_count']} · {len(data['cpl_adjustments'])} 处旋转调整",
-            "review",
+            f"基础 {data['basic_count']} · 扩展 {data['extended_count']} · {len(data['reconciliation']['blockers'])} 处对账阻断",
+            data["reconciliation"]["status"],
         )
     if action == "dfm":
         data = check_fabrication_dfm(d["board"], layers=d["layers"])
         return output(
             data,
             f"{d['layers']} 层板 · {len(data['blockers'])} 项制板阻断",
-            "block" if data["blockers"] else "pass" if data["status"] == "pass" else "review",
+            "block"
+            if data["blockers"]
+            else "pass"
+            if data["status"] == "pass"
+            else "review",
         )
     if not prev:
         raise ValueError("请指定前置交付")
@@ -321,7 +400,13 @@ def execute(packet, workdir):
         )
     if action == "shotlist":
         shots = [
-            dict(source=p["sha256"], scene=p["title"], label=p["result"]["summary"], seconds=4) for p in prev
+            dict(
+                source=p["sha256"],
+                scene=p["title"],
+                label=p["result"]["summary"],
+                seconds=4,
+            )
+            for p in prev
         ]
         return output({"shots": shots}, f"{len(shots)} 个工程镜头 · 待录屏")
     if action == "timeline":
