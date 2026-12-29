@@ -51,6 +51,7 @@ python scripts/verify_examples.py all
 | `python scripts/verify_examples.py budget` | 基准 8 项通过，改版检出 6 项超限，续航从 163.2 h 降至 113.7 h。 |
 | `python scripts/verify_examples.py mating` | 找到柔性板上接反的 SCL、SDA，在临时副本修正后 4 对触点全部匹配。 |
 | `python scripts/verify_examples.py lceda` | 嘉立创 EDA 合成快照缺少发射功率时拒绝更新，原状态不变，补回字段后复核通过。 |
+| `python scripts/verify_modules.py all` | 核对电路蓝图静态检查、三维锚点配准、锁定件事务回滚，以及 `power-analog`、`embedded`、`highspeed-hdi` 三个按需模块（详见 [MCP 服务与模块化面板说明](docs/mcp-studio.md)）。 |
 
 三个案例会主动引入故障。验收脚本核对诊断、数值与恢复结果，全部符合预期时输出 `All 3 examples passed.` 并返回 `0`。视频展示的是合成输入上的真实命令执行，未连接在线编辑器，预算结果仍需实测。
 

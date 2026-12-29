@@ -1,0 +1,23 @@
+{
+  "mcu": "STM32F103",
+  "board_id": "wearable_hub_v1",
+  "signals": [
+    {"name": "IMU_INT", "function": "GPIO", "target_angle_deg": 95.0, "current_pin": "PA0"},
+    {"name": "PPG_RDY", "function": "GPIO", "target_angle_deg": 205.0, "current_pin": "PB3"},
+    {"name": "SENS_SCL", "function": "I2C1_SCL", "target_angle_deg": 125.0, "current_pin": "PB8"},
+    {"name": "SENS_SDA", "function": "I2C1_SDA", "target_angle_deg": 135.0, "current_pin": "PB7"}
+  ],
+  "bom_rows": [
+    {"reference": "R1", "value": "4.7k", "footprint": "0402", "lcsc": "C25900"},
+    {"reference": "R2", "value": "4.7k", "footprint": "0402", "lcsc": "C25900"},
+    {"reference": "R3", "value": "10k", "footprint": "0402", "lcsc": "C25744"},
+    {"reference": "R4", "value": "10k", "footprint": "0603", "lcsc": "C25804"},
+    {"reference": "C1", "value": "100nF", "footprint": "0402", "lcsc": "C1525"},
+    {"reference": "U1", "value": "STM32F103C8T6", "footprint": "LQFP-48", "lcsc": "C8734"},
+    {"reference": "U2", "value": "XC6206P332MR", "footprint": "SOT-23", "lcsc": "C5446"}
+  ],
+  "cpl_rows": [
+    {"reference": "U1", "footprint": "LQFP-48", "layer": "Top", "x_mm": 21.0, "y_mm": 15.0, "rotation": 0.0},
+    {"reference": "U2", "footprint": "SOT-23", "layer": "Top", "x_mm": 8.5, "y_mm": 12.0, "rotation": 90.0}
+  ]
+}

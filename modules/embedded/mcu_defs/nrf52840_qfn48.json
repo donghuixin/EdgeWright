@@ -1,0 +1,22 @@
+{
+  "mcu": "NRF52840_QFN48",
+  "package": "QFN-48",
+  "pins": {
+    "P0.02": {"pin_no": 2, "angle_deg": 195.0, "funcs": ["GPIO", "ADC", "I2C_SCL", "I2C_SDA", "SPI_SCK"]},
+    "P0.03": {"pin_no": 3, "angle_deg": 205.0, "funcs": ["GPIO", "ADC", "I2C_SCL", "I2C_SDA", "SPI_MOSI"]},
+    "P0.04": {"pin_no": 6, "angle_deg": 220.0, "funcs": ["GPIO", "ADC", "I2C_SCL", "I2C_SDA", "SPI_MISO"]},
+    "P0.05": {"pin_no": 7, "angle_deg": 230.0, "funcs": ["GPIO", "ADC", "UART_RTS", "PWM"]},
+    "P0.06": {"pin_no": 8, "angle_deg": 240.0, "funcs": ["GPIO", "UART_TX", "I2C_SCL", "SPI_SCK", "PWM"]},
+    "P0.08": {"pin_no": 11, "angle_deg": 255.0, "funcs": ["GPIO", "UART_RX", "I2C_SDA", "SPI_MOSI", "PWM"]},
+    "P0.13": {"pin_no": 16, "angle_deg": 295.0, "funcs": ["GPIO", "I2C_SCL", "SPI_SCK", "PWM"]},
+    "P0.15": {"pin_no": 18, "angle_deg": 315.0, "funcs": ["GPIO", "I2C_SDA", "SPI_MOSI", "PWM"]},
+    "P0.17": {"pin_no": 20, "angle_deg": 335.0, "funcs": ["GPIO", "SPI_MISO", "PWM"]},
+    "P0.20": {"pin_no": 23, "angle_deg": 355.0, "funcs": ["GPIO", "SPI_CS", "PWM"]},
+    "P0.26": {"pin_no": 37, "angle_deg": 115.0, "funcs": ["GPIO", "I2C_SDA", "I2C_SCL", "PWM"]},
+    "P0.27": {"pin_no": 38, "angle_deg": 125.0, "funcs": ["GPIO", "I2C_SCL", "I2C_SDA", "PWM"]},
+    "P0.28": {"pin_no": 40, "angle_deg": 140.0, "funcs": ["GPIO", "ADC", "PWM"]},
+    "P0.29": {"pin_no": 41, "angle_deg": 150.0, "funcs": ["GPIO", "ADC", "PWM"]},
+    "P0.30": {"pin_no": 42, "angle_deg": 160.0, "funcs": ["GPIO", "ADC", "PWM"]},
+    "P0.31": {"pin_no": 43, "angle_deg": 170.0, "funcs": ["GPIO", "ADC", "PWM"]}
+  }
+}

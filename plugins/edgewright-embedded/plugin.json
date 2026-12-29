@@ -1,0 +1,13 @@
+{
+  "name": "edgewright-embedded",
+  "displayName": "EdgeWright · MCU 引脚与贴片协同",
+  "version": "0.2.0",
+  "description": "MCU 可复用引脚最少交叉求解、固件引脚头文件与回板自检模板导出、基础库/扩展库统计与 CPL 贴片旋转角核对。",
+  "author": "Huixin Dong",
+  "repository": "https://github.com/donghuixin/EdgeWright",
+  "suggestedPrompts": [
+    "根据外设方位求解 STM32G431 引脚分配以消除出口飞线交叉，并导出 board_pins.h",
+    "复核当前 BOM 的基础库与扩展库物料比例，列出可合并封装的阻容项",
+    "检查 CPL 贴片坐标表中的 IC 与极性器件旋转角偏移"
+  ]
+}

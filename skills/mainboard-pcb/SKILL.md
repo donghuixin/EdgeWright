@@ -40,7 +40,7 @@ description: 多层主板（如 6 层）的布局、叠层规划、布线约束�
 - 关键网络先布：射频 → 晶振与时钟 → 电源回路 → 模拟 → 高速与差分（USB 等长、成对过孔）→ 一般信号 → 最后铺铜并补地过孔。
 - 去耦电容靠近电源引脚，地焊盘就近打地过孔。
 - DRC 清零只是底线。
-- 高密度区域（BGA 外圈、连接器出口、板边窄处）先写车道表和每组过孔上限，再落线；经验与检查项见 [high-density-routing.md](high-density-routing.md)。
+- 高密度区域（BGA 外圈、连接器出口、板边窄处）先写车道表和每组过孔上限，再落线；经验与检查项见 [high-density-routing.md](high-density-routing.md)。已启用 `highspeed-hdi` 模块时，可调用 `ew_corridor_plan` 与 `ew_group_route_plan` 生成车道顺序表、网格扇出与成组 45° 走线，并通过 `ew_tracesurgeon_exchange` 与 TraceSurgeon 交换局部重布窗口；两层小板可启用 `power-analog` 调用 `ew_layout_2layer_plan` 生成连接器靠边与外围成簇落位，经 `ew_lceda_apply_pcb` 在锁定件保护下写入并回读核验。
 
 ## 4. 出图与改版
 

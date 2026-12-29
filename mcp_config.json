@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "edgewright": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/bin/edgewright-server"]
+    }
+  }
+}

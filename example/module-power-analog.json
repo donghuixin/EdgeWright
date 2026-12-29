@@ -1,0 +1,146 @@
+{
+  "board_width_mm": 42.0,
+  "board_height_mm": 28.0,
+  "datasheet_pin_text": "Pin  Name      Type   Description\n1    SCL       I      Serial clock input\n2    GND       GND    Ground\n3    ALERT_N   O      Open-drain alert\n4    ADD0      I      Address select\n5    V+        PWR    Supply 1.8V to 3.6V\n6    SDA       I/O    Serial data\nEP   PAD       GND    Exposed thermal pad",
+  "visual_pins": [
+    {"number": "1", "name": "SCL", "type": "in"},
+    {"number": "2", "name": "GND", "type": "ground"},
+    {"number": "3", "name": "~ALERT", "type": "out"},
+    {"number": "4", "name": "ADD0", "type": "in"},
+    {"number": "5", "name": "V+", "type": "power"},
+    {"number": "6", "name": "SDA", "type": "io"},
+    {"number": "PAD", "name": "EPAD", "type": "ground"}
+  ],
+  "package_spec": {
+    "family": "qfn",
+    "name": "QFN-16_3x3_P0.5",
+    "pin_count": 16,
+    "pitch_mm": 0.5,
+    "body_x_mm": 3.0,
+    "body_y_mm": 3.0,
+    "lead_length_mm": 0.4,
+    "lead_width_mm": 0.24,
+    "ep_x_mm": 1.65,
+    "ep_y_mm": 1.65
+  },
+  "blueprint": {
+    "name": "ppg_sensor_power_2l",
+    "annotation": "USB 5V 经 LDO 稳压至 3.3V 给传感器供电；I2C 上拉挂 3.3V，底层保持连续地铜回流。",
+    "rails": {
+      "VBUS_5V": {"v_min": 4.75, "v_nom": 5.0, "v_max": 5.25, "always_on_in_sleep": false},
+      "VDD_3V3": {"v_min": 3.23, "v_nom": 3.3, "v_max": 3.37, "always_on_in_sleep": true},
+      "GND": {"v_min": 0.0, "v_nom": 0.0, "v_max": 0.0, "ground": true}
+    },
+    "components": [
+      {
+        "ref": "J1",
+        "part": "USB_C_16P",
+        "value": "TYPE-C",
+        "footprint": "USB-C-SMD",
+        "edge_mount": true,
+        "pins": {
+          "A4": {"name": "VBUS", "dir": "power_out", "drive": "power", "v_min": 4.75, "v_max": 5.25, "net": "VBUS_5V"},
+          "A1": {"name": "GND", "dir": "ground", "net": "GND"}
+        }
+      },
+      {
+        "ref": "U1",
+        "part": "XC6206P332MR",
+        "value": "3.3V_LDO",
+        "footprint": "SOT-23",
+        "pins": {
+          "3": {"name": "VIN", "dir": "power_in", "v_min": 3.6, "v_max": 6.0, "v_abs_max": 6.5, "net": "VBUS_5V"},
+          "2": {"name": "VOUT", "dir": "power_out", "drive": "power", "v_min": 3.23, "v_max": 3.37, "net": "VDD_3V3"},
+          "1": {"name": "VSS", "dir": "ground", "net": "GND"}
+        }
+      },
+      {
+        "ref": "U2",
+        "part": "TMP117",
+        "value": "TMP117",
+        "footprint": "WSON-6",
+        "pins": {
+          "5": {"name": "V+", "dir": "power_in", "v_min": 1.8, "v_max": 3.6, "v_abs_max": 3.8, "net": "VDD_3V3"},
+          "2": {"name": "GND", "dir": "ground", "net": "GND"},
+          "1": {"name": "SCL", "dir": "in", "drive": "open_drain", "protocol": "i2c_scl", "v_min": 0.0, "v_max": 3.6, "v_abs_max": 3.8, "net": "I2C_SCL"},
+          "6": {"name": "SDA", "dir": "io", "drive": "open_drain", "protocol": "i2c_sda", "v_min": 0.0, "v_max": 3.6, "v_abs_max": 3.8, "net": "I2C_SDA"}
+        }
+      },
+      {
+        "ref": "R1",
+        "part": "RC0402",
+        "value": "4.7k",
+        "footprint": "0402",
+        "pins": {"1": {"dir": "passive", "net": "VDD_3V3"}, "2": {"dir": "passive", "net": "I2C_SCL"}}
+      },
+      {
+        "ref": "R2",
+        "part": "RC0402",
+        "value": "4.7k",
+        "footprint": "0402",
+        "pins": {"1": {"dir": "passive", "net": "VDD_3V3"}, "2": {"dir": "passive", "net": "I2C_SDA"}}
+      },
+      {
+        "ref": "R3",
+        "part": "RC0402",
+        "value": "330k",
+        "footprint": "0402",
+        "pins": {"1": {"dir": "passive", "net": "VDD_3V3"}, "2": {"dir": "passive", "net": "VBAT_DIV"}}
+      },
+      {
+        "ref": "R4",
+        "part": "RC0402",
+        "value": "330k",
+        "footprint": "0402",
+        "pins": {"1": {"dir": "passive", "net": "VBAT_DIV"}, "2": {"dir": "passive", "net": "GND"}}
+      },
+      {
+        "ref": "C1",
+        "part": "CL05A105",
+        "value": "1uF",
+        "footprint": "0402",
+        "pins": {"1": {"dir": "passive", "net": "VBUS_5V"}, "2": {"dir": "passive", "net": "GND"}}
+      },
+      {
+        "ref": "C2",
+        "part": "CL21B106",
+        "value": "10uF",
+        "footprint": "0805",
+        "pins": {"1": {"dir": "passive", "net": "VDD_3V3"}, "2": {"dir": "passive", "net": "GND"}}
+      }
+    ]
+  },
+  "mlcc_bad_0402": {
+    "c_nom_uf": 10.0,
+    "tol_pct": 20.0,
+    "dielectric": "X5R",
+    "package": "0402",
+    "v_bias_max": 5.0,
+    "v_rated": 6.3,
+    "min_effective_uf": 4.7
+  },
+  "mlcc_good_0805": {
+    "c_nom_uf": 10.0,
+    "tol_pct": 10.0,
+    "dielectric": "X7R",
+    "package": "0805",
+    "v_bias_max": 3.4,
+    "v_rated": 16.0,
+    "min_effective_uf": 4.7
+  },
+  "rc_filter": {
+    "r_ohm": 10000.0,
+    "c_farad": 2.5e-8,
+    "max_enbw_hz": 1050.0
+  },
+  "load_step": {
+    "v_init_v": 3.3,
+    "r_source_ohm": 0.8,
+    "c_bulk_uf": 22.0,
+    "esr_ohm": 0.02,
+    "i_base_a": 0.004,
+    "i_step_a": 0.12,
+    "step_us": 160.0,
+    "min_allowed_v": 3.15
+  }
+}

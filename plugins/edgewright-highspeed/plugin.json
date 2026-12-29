@@ -1,0 +1,13 @@
+{
+  "name": "edgewright-highspeed",
+  "displayName": "EdgeWright · 多层车道规划与制造预检",
+  "version": "0.2.0",
+  "description": "窄通道均匀截面车道容量与逆序检查、叠层阻抗与成组 45° 走线/蛇形等长、TraceSurgeon 局部重布接口及多层工艺与回流面预检。",
+  "author": "Huixin Dong",
+  "repository": "https://github.com/donghuixin/EdgeWright",
+  "suggestedPrompts": [
+    "计算柔性板颈部或连接器出口的车道容量，生成车道顺序表并检查每组过孔预算",
+    "按 4 层 7628 叠层计算微带与差分阻抗，生成成组 45° 车道走线与集中蛇形等长参数",
+    "预检 4 层板是否存在盘中孔漏塞风险、微孔加价或关键时钟跨参考面切缝"
+  ]
+}

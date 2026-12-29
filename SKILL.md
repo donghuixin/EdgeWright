@@ -58,6 +58,15 @@ MCP 同步已直接调用计算引擎。离线方案或独立预算文件涉及�
 | 板卡改版或装配干涉 | [装配复核](skills/assembly-check/SKILL.md) | 对齐基准、位移、受影响的配合面 |
 | 通道异常或回板测试 | [仿真与验证](skills/sim-verify/SKILL.md) | 对照条件、判定阈值、原始记录与待测项 |
 
+## 按需启用功能模块与受控写回
+
+已接入 `edgewright` MCP 服务时，可调用 `ew_studio` 打开侧边栏面板审阅状态，并按任务通过 `ew_modules` 启用对应模块（未用到的模块保持关闭以精简工具面）：
+
+- **`power-analog`**：新器件建库前先用 `ew_pinout_footprint_check` 交叉比对手册文本引脚表与封装图切片并计算 IPC-7351 焊盘；用 `ew_interval_verify` 做容差区间与 MLCC 偏压折算（缺上下界保持 `unknown` 待查），用 `ew_spice_simulate` 复核滤波带宽与负载瞬态，再用 `ew_layout_2layer_plan` 生成带设计注解的原理图分块和双层板成簇落位。
+- **`embedded`**：布局前用 `ew_pinmux_solve` 按外设方位优化 MCU 可复用引脚以减少出口交叉，确认后用 `ew_firmware_export` 同步导出 `board_pins.h`、`.dtsi` 与回板自检代码；投产前用 `ew_smt_bom_cpl_check` 核对基础库/扩展库用料归并与 CPL 贴片旋转角。
+- **`highspeed-hdi`**：高密窄通道落线前先用 `ew_corridor_plan` 核算截面车道容量、两端逆序与 `via_budget`；用 `ew_group_route_plan` 计算叠层阻抗、网格扇出与成组 45° 车道/集中等长，局部拥塞通过 `ew_tracesurgeon_exchange` 与 TraceSurgeon 交换窗口；出图前运行 `ew_fab_dfm_check` 预检孔径、盘中孔工艺要求与参考面切缝。
+- **写画布与回读铁律**：写嘉立创画布前必须先通过 `ew_blueprint_check` 静态电气检查并采集 `ew_lceda_snapshot` 基线哈希。调用 `ew_lceda_apply_pcb` 时不得触碰锁定连接器与结构基准件；每次写入均以回读坐标、引脚连通集合与嘉立创原生 ERC/DRC 结果为准。进入终审签收时开启 `review_only=True`，异常时通过 `ew_lceda_undo` 回退并核查 `ew_ledger_verify` 台账。
+
 ## 改版时沿接口逐项追踪
 
 1. 核对主板、柔性板、外壳和固件各自的版本，记录变更前的接口、坐标系和已通过的检查。保留原始工程，先在副本上工作。

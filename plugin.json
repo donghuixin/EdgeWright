@@ -1,0 +1,14 @@
+{
+  "name": "edgewright",
+  "displayName": "EdgeWright · 开物",
+  "version": "0.2.0",
+  "description": "面向可穿戴设备、无线传感与混合信号硬件的整机设计与嘉立创 EDA 专业版读写核验插件，支持跨域预算、引脚协同、区间与 SPICE 复核及多层车道规划。",
+  "logo": "assets/logo.svg",
+  "author": "Huixin Dong",
+  "repository": "https://github.com/donghuixin/EdgeWright",
+  "suggestedPrompts": [
+    "打开 EdgeWright Studio，查看当前启用的模块并采集当前嘉立创 EDA 工程快照",
+    "启用 power-analog 模块，核对传感器模拟前端最坏角区间与滤波器噪声带宽，并规划双层板器件落位",
+    "启用 embedded 与 highspeed-hdi 模块，求解 MCU 引脚最少交叉分配并检查车道容量与制造规则"
+  ]
+}

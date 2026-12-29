@@ -1,2 +1,4 @@
 __pycache__/
 .edgewright/
+edgewright_mcp/ui/node_modules/
+edgewright_mcp/ui/package-lock.json

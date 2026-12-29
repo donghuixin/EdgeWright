@@ -1,0 +1,32 @@
+{
+  "mcu": "RP2040_QFN56",
+  "package": "QFN-56",
+  "pins": {
+    "GPIO0": {"pin_no": 2, "angle_deg": 195.0, "funcs": ["GPIO", "SPI0_RX", "UART0_TX", "I2C0_SDA", "PWM"]},
+    "GPIO1": {"pin_no": 3, "angle_deg": 202.0, "funcs": ["GPIO", "SPI0_CS", "UART0_RX", "I2C0_SCL", "PWM"]},
+    "GPIO2": {"pin_no": 4, "angle_deg": 210.0, "funcs": ["GPIO", "SPI0_SCK", "I2C1_SDA", "PWM"]},
+    "GPIO3": {"pin_no": 5, "angle_deg": 218.0, "funcs": ["GPIO", "SPI0_TX", "I2C1_SCL", "PWM"]},
+    "GPIO4": {"pin_no": 6, "angle_deg": 226.0, "funcs": ["GPIO", "SPI0_RX", "UART1_TX", "I2C0_SDA", "PWM"]},
+    "GPIO5": {"pin_no": 7, "angle_deg": 234.0, "funcs": ["GPIO", "SPI0_CS", "UART1_RX", "I2C0_SCL", "PWM"]},
+    "GPIO6": {"pin_no": 8, "angle_deg": 242.0, "funcs": ["GPIO", "SPI0_SCK", "I2C1_SDA", "PWM"]},
+    "GPIO7": {"pin_no": 9, "angle_deg": 250.0, "funcs": ["GPIO", "SPI0_TX", "I2C1_SCL", "PWM"]},
+    "GPIO8": {"pin_no": 11, "angle_deg": 265.0, "funcs": ["GPIO", "SPI1_RX", "UART1_TX", "I2C0_SDA", "PWM"]},
+    "GPIO9": {"pin_no": 12, "angle_deg": 275.0, "funcs": ["GPIO", "SPI1_CS", "UART1_RX", "I2C0_SCL", "PWM"]},
+    "GPIO10": {"pin_no": 13, "angle_deg": 285.0, "funcs": ["GPIO", "SPI1_SCK", "I2C1_SDA", "PWM"]},
+    "GPIO11": {"pin_no": 14, "angle_deg": 295.0, "funcs": ["GPIO", "SPI1_TX", "I2C1_SCL", "PWM"]},
+    "GPIO12": {"pin_no": 15, "angle_deg": 305.0, "funcs": ["GPIO", "SPI1_RX", "UART0_TX", "I2C0_SDA", "PWM"]},
+    "GPIO13": {"pin_no": 16, "angle_deg": 315.0, "funcs": ["GPIO", "SPI1_CS", "UART0_RX", "I2C0_SCL", "PWM"]},
+    "GPIO14": {"pin_no": 17, "angle_deg": 325.0, "funcs": ["GPIO", "SPI1_SCK", "I2C1_SDA", "PWM"]},
+    "GPIO15": {"pin_no": 18, "angle_deg": 335.0, "funcs": ["GPIO", "SPI1_TX", "I2C1_SCL", "PWM"]},
+    "GPIO16": {"pin_no": 27, "angle_deg": 10.0, "funcs": ["GPIO", "SPI0_RX", "UART0_TX", "I2C0_SDA", "PWM"]},
+    "GPIO17": {"pin_no": 28, "angle_deg": 20.0, "funcs": ["GPIO", "SPI0_CS", "UART0_RX", "I2C0_SCL", "PWM"]},
+    "GPIO18": {"pin_no": 29, "angle_deg": 30.0, "funcs": ["GPIO", "SPI0_SCK", "I2C1_SDA", "PWM"]},
+    "GPIO19": {"pin_no": 30, "angle_deg": 40.0, "funcs": ["GPIO", "SPI0_TX", "I2C1_SCL", "PWM"]},
+    "GPIO20": {"pin_no": 31, "angle_deg": 50.0, "funcs": ["GPIO", "I2C0_SDA", "PWM"]},
+    "GPIO21": {"pin_no": 32, "angle_deg": 60.0, "funcs": ["GPIO", "I2C0_SCL", "PWM"]},
+    "GPIO26": {"pin_no": 38, "angle_deg": 110.0, "funcs": ["GPIO", "ADC", "I2C1_SDA", "PWM"]},
+    "GPIO27": {"pin_no": 39, "angle_deg": 120.0, "funcs": ["GPIO", "ADC", "I2C1_SCL", "PWM"]},
+    "GPIO28": {"pin_no": 40, "angle_deg": 130.0, "funcs": ["GPIO", "ADC", "PWM"]},
+    "GPIO29": {"pin_no": 41, "angle_deg": 140.0, "funcs": ["GPIO", "ADC", "PWM"]}
+  }
+}

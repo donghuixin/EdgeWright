@@ -1,0 +1,13 @@
+{
+  "name": "edgewright-power-analog",
+  "displayName": "EdgeWright · 电源模拟核算与双层板",
+  "version": "0.2.0",
+  "description": "手册引脚表双通道核对、IPC-7351 焊盘与钢网分窗生成、容差区间与 MLCC 偏压折算、SPICE 频响瞬态复核及双层板成簇排布。",
+  "author": "Huixin Dong",
+  "repository": "https://github.com/donghuixin/EdgeWright",
+  "suggestedPrompts": [
+    "对比芯片手册文本引脚表与封装图提取结果，并生成 QFN-16 IPC-7351 焊盘与散热钢网分窗",
+    "核算 0402 X5R 电容在直流偏压下的最坏实效容量以及 LDO 最大结温余量",
+    "仿真负载阶跃下的电源轨跌落波形，并生成双层板连接器靠边与主从成簇排布方案"
+  ]
+}
