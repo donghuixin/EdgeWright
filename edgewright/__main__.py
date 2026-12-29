@@ -2,10 +2,11 @@
 
 import argparse
 import json
-from pathlib import Path
 import sqlite3
 import sys
+from pathlib import Path
 
+from . import models
 from .catalog import ACTIONS, encode
 from .company import Company
 from .planning import demo, suggest, wish
@@ -14,9 +15,13 @@ from .planning import demo, suggest, wish
 def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-w", "--workspace", default=argparse.SUPPRESS, help="项目目录")
-    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="JSON 输出")
+    common.add_argument(
+        "--json", action="store_true", default=argparse.SUPPRESS, help="JSON 输出"
+    )
     top = argparse.ArgumentParser(
-        prog="python -m edgewright", description="EdgeWright 硬件设计工作台", parents=[common]
+        prog="python -m edgewright",
+        description="EdgeWright 硬件设计工作台",
+        parents=[common],
     )
     subs = top.add_subparsers(dest="cmd", required=True)
 
@@ -32,11 +37,43 @@ def parser():
     p = command("new", "招聘工程师，可重复创建同岗成员")
     p.add_argument("role")
     p.add_argument("--name")
+    p.add_argument(
+        "--profile", default="host", help="host、codex 或已添加的模型配置 ID"
+    )
+    p = command("bind", "更换工程师研判模型")
+    p.add_argument("agent")
+    p.add_argument("profile")
+    p = command("models", "管理当前用户的 API 配置")
+    model_cmd = p.add_subparsers(dest="operation", required=True)
+    model_cmd.add_parser("list", help="列出配置，不联网", parents=[common])
+    add = model_cmd.add_parser(
+        "add", help="添加 API 配置，密钥从环境变量读取", parents=[common]
+    )
+    add.add_argument("profile")
+    add.add_argument("--provider", choices=list(models.DEFAULTS), required=True)
+    add.add_argument("--model", required=True)
+    add.add_argument("--base-url", help="含版本路径的 API 根地址")
+    keys = add.add_mutually_exclusive_group()
+    keys.add_argument("--key-env", help="密钥所在的环境变量名")
+    keys.add_argument("--no-key", action="store_true", help="仅用于免密回环服务")
+    add.add_argument("--timeout", type=int, default=120)
+    add.add_argument("--replace", action="store_true")
+    for operation, label in (
+        ("remove", "删除配置"),
+        ("test", "发送一次无项目数据的短文本请求，可能计费"),
+    ):
+        model_cmd.add_parser(operation, help=label, parents=[common]).add_argument(
+            "profile"
+        )
     p = command("specialize", "从岗位模板派生新岗位")
     p.add_argument("code")
     for opt in ("like", "title", "mission"):
         p.add_argument("--" + opt, required=True)
-    for name, help_text in (("pause", "暂停领取"), ("resume", "恢复领取"), ("note", "追加交接笔记")):
+    for name, help_text in (
+        ("pause", "暂停领取"),
+        ("resume", "恢复领取"),
+        ("note", "追加交接笔记"),
+    ):
         p = command(name, help_text)
         p.add_argument("agent")
         if name == "note":
@@ -79,15 +116,22 @@ def parser():
         p.add_argument("task", type=int)
         p.add_argument("--reason", default="", required=name == "return")
         p.add_argument("--expected", help="指定要验收的运行 ID")
-    for cmd, label in (("run", "执行所有就绪的本地检查"), ("demo", "在空项目中重放示例")):
+    for cmd, label in (
+        ("run", "执行所有就绪的本地检查"),
+        ("demo", "在空项目中重放示例"),
+    ):
         p = command(cmd, label)
         p.add_argument("-j", "--jobs", type=int, default=4)
         if cmd == "demo":
             p.add_argument("size", choices=["solo", "pair", "full"])
             p.add_argument("--plan-only", action="store_true")
         else:
-            p.add_argument("--max-turns", type=int, default=1, help="本次允许的最多模型调用数")
-            p.add_argument("--model", choices=["codex"], help="显式授权向本机 Codex CLI 提交就绪研判工作包")
+            p.add_argument(
+                "--max-turns", type=int, default=1, help="本次允许的最多模型调用数"
+            )
+            p.add_argument(
+                "--model", help="授权 bound 按成员配置执行，或指定 codex / API 配置 ID"
+            )
     p = command("adopt", "用户明确采纳一份工程输入提案")
     p.add_argument("task", type=int)
     p.add_argument("--expected", required=True, help="研判运行 ID")
@@ -98,7 +142,14 @@ def parser():
     p = command("serve", "启动本机硬件工作台")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--open", action="store_true")
-    p.add_argument("--enable-codex", action="store_true", help="启用本机用户逐单选择模型执行")
+    p.add_argument(
+        "--enable-codex", action="store_true", help="启用本机用户逐单选择模型执行"
+    )
+    p.add_argument(
+        "--enable-models",
+        action="store_true",
+        help="允许在工作台逐单授权已绑定的 API 与 Codex CLI",
+    )
     p = command("eda", "透传官方 CLI，示例 eda -- doctor")
     p.add_argument("args", nargs=argparse.REMAINDER)
     return top
@@ -108,6 +159,25 @@ def dispatch(a):
     import os
 
     cmd = a.cmd
+    if cmd == "models":
+        if a.operation == "list":
+            return {
+                "file": str(models.path()),
+                "profiles": models.available(enable_models=True, details=True),
+            }
+        if a.operation == "test":
+            return models.test_connection(a.profile)
+        if a.operation == "remove":
+            return models.remove(a.profile)
+        return models.add(
+            a.profile,
+            a.provider,
+            a.model,
+            base_url=a.base_url,
+            key_env="" if a.no_key else a.key_env,
+            timeout=a.timeout,
+            replace=a.replace,
+        )
     if cmd == "eda":
         from edgewright_mcp.native import forward
 
@@ -120,24 +190,35 @@ def dispatch(a):
         return c.adopt(a.task, a.expected, a.previous)
     if cmd == "archive":
         import asyncio
-        from .archive import archive
+
         from edgewright_mcp.native import CliLcedaBackend
 
-        return asyncio.run(archive(c, CliLcedaBackend(), a.session, not a.skip_previews))
+        from .archive import archive
+
+        return asyncio.run(
+            archive(c, CliLcedaBackend(), a.session, not a.skip_previews)
+        )
     if cmd == "serve":
         from .web import serve
 
-        return serve(c, a.port, a.open, a.enable_codex)
+        return serve(c, a.port, a.open, a.enable_codex, a.enable_models)
     if cmd == "roles":
         return c.roles()
     if cmd in ("init", "status"):
         return c.status()
     if cmd == "new":
-        return {"id": c.new(a.role, a.name)}
+        return {"id": c.new(a.role, a.name, a.profile), "profile": a.profile}
+    if cmd == "bind":
+        member = c.member(a.agent, profile=a.profile)
+        return {"id": member["id"], "profile": member["profile"]}
     if cmd == "specialize":
         return c.specialize(a.code, a.like, a.title, a.mission)
     if cmd in ("pause", "resume", "note"):
-        return c.member(a.agent, note=a.text) if cmd == "note" else c.member(a.agent, paused=cmd == "pause")
+        return (
+            c.member(a.agent, note=a.text)
+            if cmd == "note"
+            else c.member(a.agent, paused=cmd == "pause")
+        )
     if cmd == "wish":
         return wish(c, a.text, a.roles)
     if cmd == "plan":
@@ -148,7 +229,12 @@ def dispatch(a):
     if cmd == "assign":
         return {
             "task": c.assign(
-                a.agent, a.action, title=a.title, source=a.source, after=a.after, resource=a.resource
+                a.agent,
+                a.action,
+                title=a.title,
+                source=a.source,
+                after=a.after,
+                resource=a.resource,
             )
         }
     if cmd == "put":
@@ -185,7 +271,10 @@ def main():
                 f"{result['name']} · CEO 用户 · {len(result['agents'])} 名工程师 · {len(result['tasks'])} 张工单"
             )
             for agent in result["agents"]:
-                print(f"  {agent['id']:<18} {agent['name']}" + (" [暂停]" if agent["paused"] else ""))
+                print(
+                    f"  {agent['id']:<18} {agent['name']} · {agent['profile']}"
+                    + (" [暂停]" if agent["paused"] else "")
+                )
             for t in result["tasks"]:
                 print(
                     f"#{t['id']:03d} {t['agent']:<16} {t['state']:<8} {t['verdict'] or '-':<7} "
@@ -193,15 +282,26 @@ def main():
                 )
         elif a.cmd == "roles":
             for code, r in result.items():
-                print(f"{code:<16} {r['title']} · {', '.join(r['tools'])} · {', '.join(r['skills'])}")
+                print(
+                    f"{code:<16} {r['title']} · {', '.join(r['tools'])} · {', '.join(r['skills'])}"
+                )
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
         if a.cmd == "archive" and result["errors"]:
             return 1
-        if a.cmd in ("run", "demo") and any(t["state"] == "failed" for t in result["tasks"]):
+        if a.cmd in ("run", "demo") and any(
+            t["state"] == "failed" for t in result["tasks"]
+        ):
             return 1
         return 0
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error) as exc:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        RuntimeError,
+        sqlite3.Error,
+    ) as exc:
         print(f"EdgeWright · {exc}", file=sys.stderr)
         return 2
 

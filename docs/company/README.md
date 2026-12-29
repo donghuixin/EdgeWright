@@ -23,6 +23,8 @@ python -m edgewright serve --open -w ./lab-pair
 
 ## 自己建组
 
+进入 **工程团队 → 新建工程师**，选择岗位、姓名和专业研判模型。默认使用 `host`，本地工具无需配置模型。同岗可以重复添加。需要细分职责时，点击 **自定义岗位** 继承已有技能和工具。工程师卡片可查看本地计算能力、派工或更换模型。
+
 ```bash
 python -m edgewright roles
 python -m edgewright new 结构工程师 --name 结构甲 -w ./watch
@@ -46,6 +48,21 @@ python -m edgewright resume layout-2 -w ./watch
 | 验证与软件 | 仿真、嵌入式、固件 | 负载阶跃、引脚分配、固件源文件 |
 | 供应与质量 | 采购、制造、测试、独立评审 | 物料与旋转检查、DFM、验证矩阵、阻断清单 |
 | 内容 | 录屏、剪辑 | 基于交付的镜头清单与帧时间线，真实录制和渲染继续使用对应 Skill |
+
+### 查看工程师的计算结果
+
+打开本地工单可查看方法、输出、限制和结果概览。结构工程师展示板框以及禁布区，仿真工程师展示结果中已有的波形，采购工程师核对物料与贴片数据。长表格与密集图形只预览部分内容，可用 `show` 或导出的原始结果复核全量数据。布局复核、固件文件和时间线分别需要布局提案、引脚分配和镜头清单作为直接前置工单。
+
+[查看带五个禁布区的结构工单](solver-report.png) · [岗位能力](../../edgewright/roles.json) · [各计算方法的边界](../../edgewright/solver_catalog.py)
+
+### 为新岗位复用工具或增加算法
+
+以热设计工程师为例，`specialize thermal --like mechanical` 继承板框、干涉和装配对准能力，适合复核散热件净空。需要计算结温时，应先实现带明确输入和单位的热模型。让多个岗位共享同一份实现，能避免结论来自不同公式。
+
+1. 在 [ACTIONS](../../edgewright/catalog.py) 注册动作名、中文名称和默认输入。在 [roles.json](../../edgewright/roles.json) 将该动作放入需要它的岗位的 `tools`。项目里的自定义岗位保存创建时的配置，已有岗位也要核对。
+2. 在 [engineering.execute](../../edgewright/engineering.py) 从工作包取输入和前置结果，调用本地函数。明确单位、工况、有效区间和缺失字段，返回结构化数据、摘要与判定。没有可靠门限的结果应交由人工复核。
+3. 在 [solver_catalog.py](../../edgewright/solver_catalog.py) 补齐方法、输出和限制。希望自动推荐时更新 [workflow.py](../../edgewright/workflow.py)，需要专门图表时扩展 [report.js](../../edgewright/studio/report.js)。
+4. 增加正常、边界、超限和缺失输入测试。运行文末验证命令，再在空项目中手工派单，核对单位、证据和上游变更后的复算。不要让工程数据指定可执行文件。
 
 ## 两种起点
 
@@ -112,8 +129,13 @@ python -m edgewright serve --open -w ./real-board
 
 ## 模型和宿主
 
-- **宿主领取**。MCP 通过 `ew_company` 执行 status、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 领取一张就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。
-- **按需调用 Codex**。本机需有已登录且支持所用参数的原生 Codex CLI。`run --model codex --max-turns 1` 额外允许调用一次模型，或 `serve --enable-codex --open` 后在指定工单里逐次授权。会把对应工作包发给模型服务并消耗额度，先检查内容能否离开本机。独立临时目录、只读沙箱、关闭子代理，模型返回始终进入待复核。运行失败后查看工单再决定是否重试。
+从 [桌面 MCP 接入](desktop.md) 或 [按成员配置模型 API](models.md) 选择一种起点。`new layout --profile lab` 给新成员选择已注册的 `lab` 配置。`bind layout host` 让已有成员回到宿主模式。使用和项目相同的 `-w` 路径。
+
+- **本地工具**由 22 岗共享，包括求解器、规则检查与生成器。查看 [27 项工具的方法、输出和适用范围](../../edgewright/solver_catalog.py)。工作台的普通运行按钮只执行本地工单。
+- **按绑定调用模型**可用 `run --model bound --max-turns 1`。工作台用 `serve --enable-models --open` 启动，然后打开具体研判单，确认单次调用。返回值仍需复核。
+
+- **宿主领取**。MCP 通过 `ew_company` 执行 status、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 只领取绑定 `host` 的就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。
+- **按需调用 Codex**。本机需有已登录且支持所用参数的原生 Codex CLI。`run --model codex --max-turns 1` 额外允许调用一次模型，兼容默认 `host` 和显式 `codex` 工单，或 `serve --enable-codex --open` 后在指定工单里逐次授权。会把对应工作包发给模型服务并消耗额度，先检查内容能否离开本机。独立临时目录、只读沙箱、关闭子代理，模型返回始终进入待复核。运行失败后查看工单再决定是否重试。
 - **结构化交接**。可提交 `{"advice":"依据与缺项","proposal":{"source":"board","value":{...}}}`。只有用户在 UI 检查差异、选择采用，或执行 `adopt ID --expected RUN_ID --previous 当前输入摘要`，才更新输入。出现旧版本冲突时重新读取。采用提案不会写 EDA、购买物料或触发发布。
 
 ## 存储与复现
@@ -129,6 +151,8 @@ python scripts/verify_modules.py all
 # 可选，需要 mcp>=1.28,<2 或 Playwright 与本地 Chromium
 python scripts/verify_company_mcp.py
 python scripts/verify_workbench.py --browser PATH_TO_CHROME --output ./checks
+python scripts/verify_model_ui.py --browser PATH_TO_CHROME
+python scripts/verify_reports.py --browser PATH_TO_CHROME
 ```
 
 [Orca 的组织方式与本项目取舍](orca.md) · [开发计划](plan.md) · [原生 CLI 测试与边界](lceda.md)

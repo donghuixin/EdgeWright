@@ -2,25 +2,30 @@
 
 import asyncio
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import secrets
 import sqlite3
 import threading
 import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from edgewright_mcp.config import load_config
+from edgewright_mcp.native import find_lceda_executable
 
 from .catalog import clean, encode, key
 from .company import Company
-from .service import native, request, preview_path
+from .models import available
+from .service import native, preview_path, request
+from .solver_catalog import SOLVERS
 from .workflow import documents
-from edgewright_mcp.config import load_config
-from edgewright_mcp.native import find_lceda_executable
 
 STATIC = Path(__file__).with_name("studio")
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/studio.css": ("studio.css", "text/css"),
+    "/report.css": ("report.css", "text/css"),
+    "/report.js": ("report.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/flow.js": ("flow.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
@@ -31,6 +36,7 @@ ASSETS = {
 class Bench:
     def __init__(self, company):
         self.enable_codex = False
+        self.enable_models = False
         self.main = company
         self.projects = company.root / "projects"
         self.lock = threading.Lock()
@@ -40,7 +46,9 @@ class Bench:
         return sorted(
             p.name
             for p in self.projects.glob("*")
-            if p.is_dir() and not p.is_symlink() and (p / ".edgewright/company/team.sqlite").is_file()
+            if p.is_dir()
+            and not p.is_symlink()
+            and (p / ".edgewright/company/team.sqlite").is_file()
         )
 
     def resolve(self, project, create=False):
@@ -63,9 +71,22 @@ class Bench:
         if action == "status":
             status = c.status()
             docs = documents(c, status["inputs"])
+            flags = {
+                "enable_models": self.enable_models,
+                "enable_codex": self.enable_codex,
+            }
+            config_error = ""
+            try:
+                choices = available(**flags)
+            except (ValueError, OSError):
+                choices = available(**flags, builtin_only=True)
+                config_error = "无法读取 API 配置，请在终端运行 python -m edgewright models list 查看原因。"
             return dict(
                 status,
-                model_enabled=self.enable_codex,
+                solvers=SOLVERS,
+                model_enabled=self.enable_codex or self.enable_models,
+                models=choices,
+                models_error=config_error,
                 documents=docs,
                 project=project,
                 main=self.main.workspace.name,
@@ -76,17 +97,23 @@ class Bench:
                 },
             )
         if action == "model":
+            selected = params.get("confirm")
+            allowed = self.enable_models or (self.enable_codex and selected == "codex")
             if (
-                not self.enable_codex
-                or params.get("confirm") != "codex"
+                not allowed
                 or type(params.get("task")) is not int
+                or not isinstance(selected, str)
+                or not selected
             ):
                 raise ValueError("本次服务未授权执行模型")
-            return c.model_turn(params["task"])
+            return c.model_turn(params["task"], profile=selected)
         if action.startswith("eda."):
             operation = action[4:]
             if operation in ("pcb", "schematic", "save", "undo"):
-                if not params.get("expected") or params.pop("confirm", None) != params["expected"]:
+                if (
+                    not params.get("expected")
+                    or params.pop("confirm", None) != params["expected"]
+                ):
                     raise ValueError("请核对目标和快照后提交")
                 # Dedicated CLI is used for writes. Never accept code, executable, path or endpoint.
             if operation not in (
@@ -160,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             not self.valid_host()
             or self.path != "/api"
             or self.headers.get("Origin", origin) != origin
-            or not hmac.compare_digest(auth.encode(), ("Bearer " + self.server.bench.token).encode())
+            or not hmac.compare_digest(
+                auth.encode(), ("Bearer " + self.server.bench.token).encode()
+            )
             or self.headers.get_content_type() != "application/json"
         ):
             # Drain small rejected bodies before closing the socket on Windows.
@@ -175,7 +204,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求必须在 16 MB 以内")
             self.connection.settimeout(30)
             data = json.loads(self.rfile.read(size))
-            if not isinstance(data, dict) or not isinstance(data.get("params", {}), dict):
+            if not isinstance(data, dict) or not isinstance(
+                data.get("params", {}), dict
+            ):
                 raise ValueError("请求格式错误")
             result = self.server.bench.dispatch(
                 clean(data["action"]), data.get("params", {}), data.get("project", "")
@@ -202,9 +233,10 @@ def make_server(company, port=0):
     return server
 
 
-def serve(company, port=0, launch=False, enable_codex=False):
+def serve(company, port=0, launch=False, enable_codex=False, enable_models=False):
     with make_server(company, port) as server:
         server.bench.enable_codex = enable_codex
+        server.bench.enable_models = enable_models
         url = f"http://127.0.0.1:{server.server_port}/#{server.bench.token}"
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:

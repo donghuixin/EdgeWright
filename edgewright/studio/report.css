@@ -1,0 +1,153 @@
+.ew-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  color: var(--soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ew-report .er-heads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  gap: 1px;
+}
+.ew-report .er-heads > div {
+  padding: 9px 12px;
+  background: var(--raised);
+}
+.ew-report strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink);
+}
+.ew-report .er-heads strong {
+  font-size: 15px;
+  color: var(--green);
+  line-height: 1.35;
+}
+.ew-report .er-scroll {
+  max-height: min(340px, 45dvh);
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.ew-report table {
+  table-layout: auto;
+  background: var(--bg);
+  color: var(--soft);
+}
+.ew-report th,
+.ew-report td {
+  width: auto;
+  height: auto;
+  padding: 7px 9px;
+}
+.ew-report th {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--gray);
+}
+.ew-report td {
+  white-space: normal;
+  min-width: 56px;
+  max-width: 235px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.ew-report tbody tr {
+  cursor: auto;
+}
+.ew-report tbody tr:last-child td {
+  border-bottom: none;
+}
+.ew-report td:first-child {
+  min-width: 74px;
+  color: var(--ink);
+}
+.ew-report .er-flags {
+  border-left: 2px solid var(--amber);
+  background: var(--raised);
+  padding: 6px 11px 9px;
+  line-height: 1.6;
+}
+.ew-report .er-flags > div {
+  margin-top: 4px;
+}
+.ew-report .er-note {
+  color: var(--soft);
+  line-height: 1.65;
+}
+.ew-report .er-bad {
+  color: var(--red);
+  border-color: var(--red);
+  background: #ff958a0b;
+}
+.ew-report .er-bad strong,
+.ew-report .er-bad td:first-child,
+.ew-report .er-bad td:last-child {
+  color: var(--red);
+}
+.ew-report .er-plot {
+  width: 100%;
+  max-height: 266px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.ew-report .er-plot text {
+  font: 12px var(--mono);
+  fill: var(--ink);
+}
+.ew-report .er-axis {
+  stroke: var(--stroke);
+}
+.ew-report .er-pcb {
+  fill: #10362f;
+  stroke: var(--green);
+}
+.ew-report .er-part {
+  fill: #193c4b;
+  stroke: #83cee7;
+}
+.ew-report .er-forbidden {
+  fill: #ff958a66;
+  stroke: var(--red);
+}
+.ew-report .er-court {
+  fill: none;
+  stroke: var(--soft);
+  stroke-dasharray: 5 4;
+}
+.ew-report .er-pad {
+  fill: #92692f;
+  stroke: var(--amber);
+}
+.ew-report .er-paste {
+  fill: #175c53;
+  stroke: var(--green);
+}
+.ew-report .er-plot line {
+  stroke-linecap: round;
+}
+.ew-report .er-lane0 {
+  stroke: var(--green);
+}
+.ew-report .er-lane1 {
+  stroke: #85b9fb;
+}
+.ew-report .er-lane2 {
+  stroke: var(--amber);
+}
+.ew-report .er-lane3 {
+  stroke: #c29aff;
+}
+.ew-report .er-plot circle {
+  fill: var(--bg);
+  stroke: var(--amber);
+  stroke-width: 2;
+}

@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .catalog import encode
+from . import models
+from .catalog import digest, encode
 from .handoff import guidance
 
 
@@ -22,6 +23,13 @@ def prompt(packet):
 
 
 def advise(packet):
+    selection = packet.get("model")
+    if selection:
+        cfg = models.resolve(selection["id"])
+        if digest(cfg) != selection["fingerprint"]:
+            raise ValueError("模型配置已变化，本次调用已停止")
+        if cfg["provider"] != "codex":
+            return models.infer(cfg, prompt(packet))
     exe = shutil.which("codex")
     if not exe or Path(exe).suffix.lower() in (".bat", ".cmd"):
         raise RuntimeError("未找到原生 Codex CLI，请使用 host 领取模式")
@@ -42,7 +50,16 @@ def advise(packet):
             str(output),
             "-",
         ]
-        p = subprocess.run(args, input=prompt(packet).encode(), capture_output=True, cwd=tmp, timeout=480)
+        p = subprocess.run(
+            args,
+            check=False,
+            input=prompt(packet).encode(),
+            capture_output=True,
+            cwd=tmp,
+            timeout=480,
+        )
         if p.returncode or not output.is_file():
-            raise RuntimeError(f"Codex CLI 退出码 {p.returncode}，请检查登录、可用额度及 CLI 版本")
+            raise RuntimeError(
+                f"Codex CLI 退出码 {p.returncode}，请检查登录、可用额度及 CLI 版本"
+            )
         return output.read_text("utf-8-sig").strip()

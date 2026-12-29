@@ -75,6 +75,7 @@ const stateText = {
 };
 const eventsText = {
   new: '加入团队',
+  profile: '模型变更',
   adopt: '采用提案',
   plan: '排程',
   input: '输入修订',
@@ -141,6 +142,74 @@ let S,
 const modal = $('modal');
 const current = () => S.agents.find((a) => a.id === agentFilter);
 const agentName = (id) => S.agents.find((a) => a.id === id)?.name || id;
+const host = { id: 'host', provider: 'host', model: 'MCP', ready: true };
+const models = () => (S.models?.length ? S.models : [host]);
+const binding = (agent) => {
+  const id = S.agents.find((a) => a.id === agent)?.profile || 'host';
+  return models().find((m) => m.id === id) || { id, ready: false, reason: '找不到此配置，请重新绑定。' };
+};
+const modelName = (m) =>
+  m.provider === 'host'
+    ? '桌面宿主 · MCP'
+    : m.provider === 'codex'
+      ? 'Codex CLI'
+      : [m.id, m.model].filter(Boolean).join(' · ');
+const authorized = (m) => m.enabled ?? S.model_enabled;
+const runnable = (m) => m.provider !== 'host' && m.ready && authorized(m);
+const accessLabel = (m) => {
+  if (!m.ready) return '待配置';
+  if (m.provider === 'host') return '宿主领取';
+  return authorized(m) ? '逐单确认' : '未授权';
+};
+function modelHint(m) {
+  if (!m.ready) return m.reason || '请先在本机完成配置。';
+  if (m.provider === 'host') return '由 Codex、Antigravity 等已接入 MCP 的客户端领取研判工单。';
+  if (!authorized(m))
+    return (
+      '本次启动未授权该接入。请保留原工作目录，使用 serve ' +
+      (m.provider === 'codex' ? '--enable-codex' : '--enable-models') +
+      ' 重启。'
+    );
+  return '在研判工单中逐次确认调用。绑定本身不产生请求。';
+}
+const taskHint = (t) => {
+  if (t.action !== 'consult') return '就绪';
+  const m = binding(t.agent);
+  return m.provider === 'host' ? '等待宿主领取' : accessLabel(m) + ' · ' + modelName(m);
+};
+const solverName = (action) => S.actions[action]?.[0] || action;
+const requiredInput = { fit: 'place', firmware: 'pinmux', timeline: 'shotlist' };
+function solverFacts(action) {
+  const s = S.solvers?.[action];
+  if (!s) return '';
+  const prior = requiredInput[action];
+  return `<dl class="solver-facts">
+    ${prior ? `<dt>前置</dt><dd>须直接关联一张${esc(solverName(prior))}（${esc(prior)}）工单。</dd>` : ''}
+    <dt>方法</dt><dd>${esc(s.method)}</dd>
+    <dt>输出</dt><dd>${esc(s.output)}</dd>
+    <dt>限制</dt><dd>${esc(s.limit)}</dd>
+  </dl>`;
+}
+function roleSolvers(role) {
+  const actions = role.tools.filter((action) => action !== 'consult');
+  if (!actions.length) return msg('此岗位仅支持专业研判。');
+  return `<div class="solver-list"><b>本地求解器</b>${actions
+    .map((action) => {
+      const facts = solverFacts(action);
+      const name = `${esc(solverName(action))} <code>${esc(action)}</code>`;
+      return facts
+        ? `<details data-solver="${esc(action)}"><summary>${name}</summary>${facts}</details>`
+        : `<div>${name}</div>`;
+    })
+    .join('')}</div>`;
+}
+function selectedSolver(action) {
+  const facts = solverFacts(action);
+  if (action === 'consult' || !facts) return '';
+  return `<div class="solver-panel" data-solver="${esc(action)}">
+    <b>本地求解器 · ${esc(solverName(action))}</b>${facts}
+  </div>`;
+}
 const issues = () => S.tasks.filter(stateClass);
 const place = () => S.tasks.filter((t) => t.action === 'place' && t.state === 'done').at(-1);
 const archived = () => S.documents || [];
@@ -240,7 +309,15 @@ async function refresh(skip = false) {
   const old = project;
   const s = await api('status', {}, true);
   if (project !== old) return;
-  if (skip && S && s.events[0]?.id === S.events[0]?.id && s.projects.join() === S.projects.join()) return;
+  if (
+    skip &&
+    S &&
+    s.events[0]?.id === S.events[0]?.id &&
+    s.projects.join() === S.projects.join() &&
+    s.models_error === S.models_error &&
+    JSON.stringify(s.models) === JSON.stringify(S.models)
+  )
+    return;
   S = s;
   if (!sources().includes(source)) source = sources()[0] || '';
   if (!source && s.tasks.length) showFlow = true;
@@ -508,7 +585,7 @@ function renderConsole() {
       selected
         .map(
           (t) =>
-            `<tr class="${active(t)}" data-op="task" data-v="${t.id}" tabindex="0"><td>#${String(t.id).padStart(2, '0')}</td><td title="${esc(t.title)}">${esc(t.title)}</td><td>${esc(agentName(t.agent))}</td><td>${status(t)}</td><td>${esc(t.summary || t.waiting || (t.action === 'consult' ? '等待宿主领取' : '就绪'))}</td></tr>`,
+            `<tr class="${active(t)}" data-op="task" data-v="${t.id}" tabindex="0"><td>#${String(t.id).padStart(2, '0')}</td><td title="${esc(t.title)}">${esc(t.title)}</td><td>${esc(agentName(t.agent))}</td><td>${status(t)}</td><td>${esc(t.summary || t.waiting || taskHint(t))}</td></tr>`,
         )
         .join('') +
       '</tbody></table>' +
@@ -522,14 +599,19 @@ function renderTeam() {
   const roster = S.agents;
   const card = (a) => {
     const spec = S.roles[a.role],
+      m = binding(a.id),
       assignments = S.tasks.filter((t) => t.agent === a.id),
       done = assignments.filter((t) => t.state === 'done').length;
     return `<article class="member"><div class="object">${ic(roleIcon(a.role), 25)}<div><b>${esc(a.name)}</b><small>${esc(a.id)} · ${esc(spec.team)}</small></div>${tag(a.paused ? '暂停' : assignments.some(stateClass) ? '有阻断' : done === assignments.length ? '空闲' : '有工单', a.paused ? 'muted' : assignments.some(stateClass) ? 'block' : 'pass')}</div>
       <p>${esc(spec.mission)}</p><div class="skillset">${spec.skills.map((s) => tag(s)).join('')}</div>
+      <button class="model-binding" data-op="binding" data-v="${esc(a.id)}" title="${esc(modelName(m))} · 切换模型">
+        ${ic(m.provider === 'host' ? 'terminal' : 'wand')}<span>${esc(modelName(m))}</span>
+        ${tag(accessLabel(m), !m.ready || (m.provider !== 'host' && !authorized(m)) ? 'review' : 'muted')}${ic('down', 14)}
+      </button>
       <div class="memberbar">${btn('filter', 'list', done + ' / ' + assignments.length, a.id)}<div class="spacer"></div>${ico('profile', 'file', '岗位与笔记', a.id)}${ico('pause', a.paused ? 'play' : 'pause', a.paused ? '恢复' : '暂停', a.id)}${btn('assign', 'add', '派工', a.id, 'outline')}</div></article>`;
   };
   $('other').innerHTML =
-    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>项目成员按需加入。并行度由调度器单独控制。</p></div><div class="actions">${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
+    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>选择岗位后可为每位成员绑定独立的研判模型。</p></div><div class="actions">${btn('models', 'link', '模型接入', '', 'outline')}${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
     <div class="cards">${roster.map(card).join('')}</div>
     ${title('可用岗位 · ' + Object.keys(S.roles).length)}
     <div class="pool">${Object.entries(S.roles)
@@ -609,13 +691,171 @@ const selectRoles = (role = '') =>
   Object.entries(S.roles)
     .map(([id, s]) => opt(id, s.title + ' · ' + id, id === role))
     .join('');
+function profileField(selected = 'host') {
+  const choices = models().map((m) => opt(m.id, modelName(m) + '  /  ' + accessLabel(m), selected === m.id));
+  if (!models().some((m) => m.id === selected))
+    choices.unshift('<option disabled selected value="">当前配置已移除，请重新选择</option>');
+  return (
+    field(
+      'profile',
+      '专业研判模型',
+      `<select name="profile" id="modelProfile" required>${choices.join('')}</select>`,
+    ) + '<p id="profileHint" class="quiet" aria-live="polite"></p>'
+  );
+}
+function initProfileField() {
+  const el = $('modelProfile');
+  if (!el) return;
+  const describe = () => {
+    const m = models().find((m) => m.id === el.value);
+    $('profileHint').textContent = m ? modelHint(m) : '请在此设备上添加原配置，或指定其他模型。';
+  };
+  el.onchange = describe;
+  describe();
+}
+function changeProfile(id, reopenTask) {
+  const m = binding(id);
+  dialog(
+    '切换模型 · ' + agentName(id),
+    info('当前接入', modelName(m)) +
+      profileField(m.id) +
+      msg('只影响这名工程师尚未领取的研判工单。已完成的交付和本地工程计算保持不变。') +
+      btn('models', 'link', '查看配置与接入教程', '', 'outline'),
+    async ({ profile }) => {
+      if (m.id !== profile) {
+        await api('member', { agent: id, profile });
+        await refresh();
+        notify('已更新接入 · ' + agentName(id));
+      }
+      if (reopenTask) await taskDetails(reopenTask);
+    },
+    '保存接入',
+  );
+  initProfileField();
+}
+function connections() {
+  const commands = (lines) =>
+    `<pre>${lines.map((line) => `<span class="setup-code">${esc(line)}</span>`).join('\n')}</pre>`;
+  const entries = models()
+    .map((m) => {
+      const count = S.agents.filter((a) => (a.profile || 'host') === m.id).length;
+      return `<div class="model-row"><div><strong>${esc(modelName(m))}</strong>
+      <small>${esc(m.provider)} · ${count} 人绑定</small></div>
+      ${tag(accessLabel(m), m.ready && (m.provider === 'host' || authorized(m)) ? 'pass' : 'review')}
+      ${!m.ready ? msg(modelHint(m)) : ''}</div>`;
+    })
+    .join('');
+  dialog(
+    '模型接入',
+    (S.models_error ? `<div class="amber" role="alert">${esc(S.models_error)}</div>` : '') +
+      `<div class="model-list">${entries}</div>` +
+      msg('接入配置保存在本机用户账户下，工程师绑定保存在项目中。以上状态仅反映本地配置与启动授权。') +
+      title('派发第一张研判工单') +
+      msg(
+        '新建工程师或在成员卡片上切换模型。点击「派工」，选「专业研判」并写明要求。打开工单，确认调用一次，或让已接入的桌面客户端领取。',
+      ) +
+      title('使用桌面客户端') +
+      msg(
+        '在仓库根目录运行对应命令，将输出合并到客户端的 MCP 配置。Claude Desktop 和 VS Code 可分别将命令末尾换成 claude 和 vscode。重启客户端后，提供项目的绝对路径，请它列出并领取研判工单。',
+      ) +
+      commands(['python -m edgewright.desktop codex', 'python -m edgewright.desktop antigravity']) +
+      title('生成 API 配置命令') +
+      msg('这里只填模型 ID 和环境变量名。请勿粘贴密钥。复制命令，在仓库根目录运行。') +
+      `<div id="apiGuide" class="api-guide">
+        <label class="field"><span>服务与接口</span><select id="apiKind">
+          <option value="responses">OpenAI · Responses</option>
+          <option value="chat">OpenAI · Chat Completions</option>
+          <option value="anthropic">Anthropic · Claude</option>
+          <option value="gemini">Google · Gemini</option>
+          <option value="gateway">兼容网关 · Chat Completions</option>
+          <option value="loopback">本机模型 · Chat Completions</option>
+        </select></label>
+        <label class="field"><span>配置名</span><input id="apiAlias" maxlength="56" autocomplete="off"></label>
+        <label class="field"><span>模型 ID</span><input id="apiId" placeholder="填入服务商提供的模型 ID" maxlength="160" autocomplete="off"></label>
+        <label class="field"><span>密钥环境变量名</span><input id="apiEnv" maxlength="128" autocomplete="off"></label>
+        <label class="field api-base"><span>API 根地址</span><input id="apiBase" maxlength="255" autocomplete="off"></label>
+      </div>
+      <pre id="apiCommand" aria-live="polite"></pre>
+      <button type="button" class="outline" id="copyCommand">复制配置命令</button>` +
+      msg('在同一终端设置环境变量后启动工作台。可用 python -m edgewright models list 检查配置。') +
+      title('逐单授权') +
+      msg('将命令中的目录换成当前项目路径。仅使用 Codex CLI 时可将 --enable-models 改成 --enable-codex。') +
+      commands(['python -m edgewright serve --open --enable-models -w "项目目录"']),
+    null,
+    '',
+    true,
+  );
+  initApiGuide();
+}
+function initApiGuide() {
+  const defaults = {
+    responses: ['my-openai', 'OPENAI_API_KEY'],
+    chat: ['my-chat', 'OPENAI_API_KEY'],
+    anthropic: ['my-claude', 'ANTHROPIC_API_KEY'],
+    gemini: ['my-gemini', 'GEMINI_API_KEY'],
+    gateway: ['my-gateway', 'EW_GATEWAY_KEY'],
+    loopback: ['local-chat', ''],
+  };
+  const kind = $('apiKind'), env = $('apiEnv'), base = $('apiBase'), output = $('apiCommand');
+  const copy = $('copyCommand');
+  function updateCommand() {
+    const local = kind.value === 'loopback', custom = local || kind.value === 'gateway';
+    const alias = $('apiAlias').value.trim(), model = $('apiId').value.trim();
+    const root = base.value.trim(), key = env.value.trim();
+    const provider = custom ? 'chat' : kind.value;
+    const invalid = (reason) => {
+      output.textContent = reason;
+      copy.disabled = true;
+    };
+    // Only emit shell-safe arguments. The browser never executes them or stores a credential.
+    if (!/^[a-z][a-z0-9_-]{0,55}$/.test(alias) || /^(host|local|bound|codex|ceo|owner|boss|gm|con|prn|aux|nul|(?:com|lpt)\d)$/.test(alias))
+      return invalid('请用小写字母开头，避开保留名称。');
+    if (models().some((m) => m.id === alias)) return invalid('配置名已存在，请换一个名称。');
+    if (model && !/^[A-Za-z0-9][A-Za-z0-9_./:+-]*$/.test(model))
+      return invalid('请检查模型 ID。含特殊符号的 ID 请在终端单独配置。');
+    if (!local && !/^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(key)) return invalid('请填写环境变量名，例如 EW_GATEWAY_KEY。');
+    if (custom) {
+      if (!/^(?:https?:\/\/)(?:[a-zA-Z0-9.-]+|\[::1\])(?::\d+)?(?:\/[a-zA-Z0-9._~/-]*)?$/.test(root))
+        return invalid('请填写完整根地址，省略凭据、参数和接口后缀。');
+      let url;
+      try { url = new URL(root); } catch { return invalid('请检查主机与端口。'); }
+      if (local && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return invalid('免密服务只允许使用本机回环地址。');
+      if (!local && url.protocol !== 'https:') return invalid('远程网关必须使用 HTTPS。');
+    }
+    output.textContent = `python -m edgewright models add ${alias} --provider ${provider} --model ${model || 'my-model'}` +
+      (custom ? ` --base-url "${root}"` : '') + (local ? ' --no-key' : ` --key-env ${key}`);
+    copy.disabled = !model;
+  }
+  kind.onchange = () => {
+    const local = kind.value === 'loopback';
+    [$('apiAlias').value, env.value] = defaults[kind.value];
+    env.disabled = local;
+    env.placeholder = local ? '免密 · 本机回环' : '';
+    base.disabled = !local && kind.value !== 'gateway';
+    base.closest('label').hidden = base.disabled;
+    base.value = local ? 'http://127.0.0.1:11434/v1' : '';
+    $('apiId').value = '';
+    updateCommand();
+  };
+  $('apiGuide').oninput = updateCommand;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+      notify('已复制配置命令');
+    } catch {
+      notify('请手动复制上方命令');
+    }
+  };
+  kind.onchange();
+}
 function hire(role = '') {
   const active = role || 'layout';
   dialog(
     '新建工程师',
     field('role', '选择岗位', `<select name="role" id="role">${selectRoles(active)}</select>`) +
       `<div id="spec"></div>` +
-      field('name', '成员名称（选填）', '<input name="name" placeholder="留空自动编号">'),
+      field('name', '成员名称（选填）', '<input name="name" placeholder="留空自动编号">') +
+      (S.models ? profileField() : ''),
     async (p) => {
       const r = await api('new', p);
       await refresh();
@@ -626,10 +866,38 @@ function hire(role = '') {
   const change = () => {
     const s = S.roles[$('role').value];
     $('spec').innerHTML =
-      `<p>${esc(s.mission)}</p>${msg(s.check)}<div class="skillset">${s.skills.map((t) => tag(t)).join('')}</div>`;
+      `<p>${esc(s.mission)}</p>${msg(s.check)}<div class="skillset">${s.skills.map((t) => tag(t)).join('')}</div>` +
+      roleSolvers(s);
   };
   $('role').onchange = change;
   change();
+  initProfileField();
+}
+function setDependencies(action) {
+  const required = requiredInput[action];
+  const options = S.tasks.filter((t) => t.action === required);
+  const checked = new Set(Array.from(modal.querySelectorAll('[name="after"]:checked'), (el) => Number(el.value)));
+  const label = (t) => '#' + t.id + ' · ' + t.title + ' · ' + agentName(t.agent);
+  $('optionalAfter').innerHTML = S.tasks
+    .filter((t) => t.action !== required)
+    .map(
+      (t) =>
+        `<label><input type="checkbox" name="after" value="${t.id}" ${checked.has(t.id) ? 'checked' : ''}>${esc(label(t))}</label>`,
+    )
+    .join('');
+  const missing = required && !options.length;
+  modal.querySelector('[type="submit"]').disabled = Boolean(missing);
+  if (!required) {
+    $('requiredAfter').innerHTML = '';
+    return;
+  }
+  const prompt = missing ? '请先派发「' + solverName(required) + '」工单' : '请选择一张前置工单';
+  const choices = options.map((t) => opt(t.id, label(t), options.length === 1)).join('');
+  $('requiredAfter').innerHTML = field(
+    'after',
+    '直接前置工单 · ' + required + '（必选一张）',
+    `<select id="directAfter" required>${opt('', prompt)}${choices}</select>`,
+  );
 }
 function assign(id = '') {
   if (!S.agents.length) return hire();
@@ -642,11 +910,14 @@ function assign(id = '') {
       `<select name="agent" id="assignee">${S.agents.map((a) => opt(a.id, a.name + (a.paused ? ' · 已暂停' : ''), active === a.id)).join('')}</select>`,
     ) +
       field('action', '工程能力', '<select id="action" name="action"></select>') +
+      '<div id="assignmentProfile"></div>' +
+      '<div id="requiredAfter"></div>' +
       field('source', '输入数据', '<select id="inputKey" name="source"></select>') +
       field('title', '交付要求', '<textarea name="title" rows="3" maxlength="2000" id="taskTitle"></textarea>') +
-      `<details><summary>前置工单与互斥资源</summary><div class="checks">${S.tasks.map((t) => `<label><input type="checkbox" name="after" value="${t.id}">#${t.id} ${esc(t.title)}</label>`).join('')}</div>${field('resource', '互斥资源名（选填）', '<input placeholder="pcb" name="resource">')}</details>`,
+      `<details><summary>前置工单与互斥资源</summary><div id="optionalAfter" class="checks"></div>${field('resource', '互斥资源名（选填）', '<input placeholder="pcb" name="resource">')}</details>`,
     async (p) => {
       p.after = Array.from(modal.querySelectorAll('[name="after"]:checked')).map((el) => Number(el.value));
+      if ($('directAfter')) p.after.push(Number($('directAfter').value));
       const r = await api('assign', p);
       tab = 'tasks';
       activeTask = r.task;
@@ -666,7 +937,11 @@ function assign(id = '') {
       Object.keys(S.inputs)
         .map((k) => opt(k, k + ' · v' + S.inputs[k].revision))
         .join('');
-    $('taskTitle').placeholder = v === 'consult' ? '写明约束和希望得到的结论，等待模型或宿主领取。' : title;
+    const m = binding($('assignee').value);
+    $('assignmentProfile').innerHTML =
+      v === 'consult' ? info('研判接入', modelName(m)) + msg(modelHint(m)) : selectedSolver(v);
+    setDependencies(v);
+    $('taskTitle').placeholder = v === 'consult' ? '写明约束和希望得到的结论。' : title;
     $('taskTitle').required = v === 'consult';
   };
   const agentChanged = () => {
@@ -692,7 +967,9 @@ function wish() {
     <div class="checks roles">${Object.entries(S.roles)
       .map(([id, s]) => `<label><input type="checkbox" name="rolelist" value="${id}">${esc(s.title)}</label>`)
       .join('')}</div>` +
-      msg('留空将按关键词组队。自动复用在岗成员，先提取需求，专业研判由宿主领取。不会自行消耗模型额度。'),
+      msg(
+        '留空将按关键词组队。自动复用在岗成员，先提取需求。新成员默认由桌面宿主领取，也可在团队中绑定模型。不会自动调用模型。',
+      ),
     async ({ text }) => {
       const roles = Array.from(modal.querySelectorAll('[name="rolelist"]:checked')).map((x) => x.value);
       const res = await api('wish', { text, roles: roles.length ? roles : null });
@@ -713,7 +990,8 @@ function profile(id) {
   dialog(
     a.name,
     `<p>${esc(r.mission)}</p><b>验收要求</b>${msg(r.check)}<div class="skillset">${r.skills.map((t) => tag(t)).join('')}</div>` +
-      info('可用能力', r.tools.map((t) => S.actions[t][0]).join('、')) +
+      roleSolvers(r) +
+      info('研判模型', modelName(binding(id))) +
       title('工作记忆') +
       `<pre>${esc(a.memory || '暂无')}</pre>` +
       field('note', '新增交接笔记', '<textarea name="note" required rows="3"></textarea>'),
@@ -822,6 +1100,16 @@ function find() {
   $('query').oninput = draw;
   draw();
 }
+function resultDetails(action, data) {
+  if (action === 'consult' && data.advice) return title('交付明细') + `<pre>${esc(data.advice)}</pre>`;
+  let overview;
+  try {
+    overview = window.ewReport?.(action, data) || '';
+  } catch {
+    overview = msg('当前交付格式无法生成图表，请查看下方原始数据。');
+  }
+  return (overview ? title('结果概览') + overview : '') + title('交付明细') + viewJson(data);
+}
 async function taskDetails(id, attempt) {
   const r = await api('show', { task: Number(id), attempt });
   report = r;
@@ -831,6 +1119,9 @@ async function taskDetails(id, attempt) {
     e = r.evidence,
     result = e?.result;
   const past = attempt != null;
+  const pending = !past && t.state === 'queued' && t.action === 'consult';
+  const model = binding(t.agent);
+  const waiting = S.tasks.find((j) => j.id === t.id)?.waiting;
   const deps = t.deps.map((i) => btn('task', 'file', '#' + i, i, 'strip')).join('');
   let actions = '';
   if (!past && result) {
@@ -838,8 +1129,11 @@ async function taskDetails(id, attempt) {
     if (result.data.proposal) actions += btn('adopt', 'edit', '查看输入提案', id, 'outline');
     if (t.verdict !== 'block' && !t.decision) actions += btn('accept', 'check', '接收交付', id, 'primary');
   }
-  if (!past && t.state === 'queued' && t.action === 'consult' && S.model_enabled)
-    actions += btn('model', 'wand', '调用 Codex', id, 'primary');
+  if (pending) {
+    if (!waiting && runnable(model)) actions += btn('model', 'wand', '执行模型研判', id, 'primary');
+    actions += btn('taskBinding', 'knob', '切换模型', id, 'outline');
+    if (!runnable(model)) actions += btn('models', 'link', '接入教程', '', 'outline');
+  }
   if (!past && t.state === 'failed') actions += btn('retry', 'refresh', '重试', id, 'outline');
   if (!past && t.state !== 'running') actions += btn('return', 'edit', '退回修改', id, 'outline');
   if (!past && t.state === 'queued' && t.source && !S.inputs[t.source])
@@ -851,13 +1145,13 @@ async function taskDetails(id, attempt) {
     '#' + id + '  ' + t.title,
     `<div class="between">${status(t)}<span>${esc(agentName(t.agent))} · ${esc(t.action)}</span>
     ${version ? `<select id="attempt">${version}</select>` : ''}</div>
-    <h3>${esc(t.summary || S.tasks.find((j) => j.id === t.id)?.waiting || '等待执行')}</h3>
+    <h3>${esc(t.summary || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
     ${t.source ? info('输入', t.source) : ''}${deps ? `<div class="deps">前置交付 ${deps}</div>` : ''}
     ${t.feedback ? msg('修改意见 · ' + t.feedback) : ''}
     ${e ? info('校验摘要', e.sha256) + msg(e.check) : ''}
-    ${!result && t.action === 'consult' ? msg('可通过 MCP 的 ew_company_claim 领取，或按项目授权从命令行运行模型。') : ''}
+    ${pending ? info('研判接入', modelName(model)) + msg(modelHint(model)) : selectedSolver(t.action)}
     <div class="actions">${actions}</div>
-    ${result ? title('交付明细') + (result.data.advice ? `<pre>${esc(result.data.advice)}</pre>` : viewJson(result.data)) : ''}`,
+    ${result ? resultDetails(t.action, result.data) : ''}`,
     null,
     '',
     true,
@@ -954,6 +1248,16 @@ async function operate(op, v) {
     case 'new':
       hire(v);
       break;
+    case 'models':
+      await refresh();
+      connections();
+      break;
+    case 'binding':
+      changeProfile(v);
+      break;
+    case 'taskBinding':
+      changeProfile(report.task.agent, report.task.id);
+      break;
     case 'specialize':
       dialog(
         '自定义岗位',
@@ -994,7 +1298,7 @@ async function operate(op, v) {
           jobsDone() +
           ' / ' +
           S.tasks.length +
-          (waiting ? ' · ' + waiting + ' 张研判工单等待宿主' : '') +
+          (waiting ? ' · ' + waiting + ' 张研判工单待处理' : '') +
           (issues().length ? ' · ' + issues().length + ' 项阻断' : ''),
       );
       break;
@@ -1120,18 +1424,24 @@ async function operate(op, v) {
     }
     case 'model': {
       const task = report.task;
+      const model = binding(task.agent);
+      if (task.id !== Number(v) || task.action !== 'consult' || task.state !== 'queued' || !runnable(model))
+        throw Error('当前工单或模型接入状态已变，请先刷新。');
       dialog(
         '执行一次模型研判',
-        msg(
-          '将本工单的要求、岗位记忆、技能正文、关联输入和前置证据交给已登录的 Codex CLI。会消耗模型额度。仅本次调用，结果进入待复核。',
-        ) +
+        info('接入配置', model.id) +
+          info('提供方', model.provider) +
+          info('模型', model.model || '客户端默认模型') +
           info('工单', '#' + task.id + ' · ' + task.title) +
           info('负责人', agentName(task.agent)) +
-          info('关联输入', task.source || '无'),
+          info('关联输入', task.source || '无') +
+          msg(
+            '本次将工单要求、岗位记忆、技能正文、关联输入和前置证据发送给上述接入，可能消耗模型额度。请确认允许共享这些资料。结果进入待复核。',
+          ),
         async () => {
           modal.close();
           try {
-            await api('model', { confirm: 'codex', task: task.id });
+            await api('model', { confirm: model.id, task: task.id });
           } finally {
             await refresh();
           }
@@ -1288,7 +1598,8 @@ async function operate(op, v) {
       dialog(
         '工作台帮助',
         `<p>先输入需求，或导入结构、蓝图和预算数据。通过「新建工程师」增减岗位，派工时可指定前置工单。点击工单查看报告、历史与退回操作。</p>
-      <p>运行按钮只执行本地工程工具。模型研判可通过宿主 MCP 领取，或在终端明确选择 Codex。执行完仍可能存在阻断。</p>
+      <p>运行按钮只执行本地工程工具。模型研判可由桌面宿主通过 MCP 领取，也可在「工程团队」绑定模型后逐单调用。执行完仍可能存在阻断。</p>
+      ${btn('models', 'link', '模型接入与配置教程', '', 'outline')}
       ${info('搜索位号 / 网络', 'F')}${info('缩放', '滚轮 · + / −')}${info('平移画布', '拖动')}${info('复位视角', '双击或 0')}${info('关闭对话框', 'Esc')}
       ${msg('本地单人使用。请勿转发工作台链接。示例中的独立回归数据不可当作实测结果。')}`,
       );

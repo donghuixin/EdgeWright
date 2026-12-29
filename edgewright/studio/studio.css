@@ -1067,6 +1067,89 @@ article {
   margin-top: 14px;
   padding-top: 12px;
 }
+.model-binding {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 8px;
+  margin-top: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.model-binding > span:first-of-type {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.model-list {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 14px;
+  align-items: center;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.model-row + .model-row {
+  border-top: 1px solid var(--line);
+}
+.model-row small {
+  display: block;
+  margin-top: 2px;
+}
+.model-row p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#profileHint {
+  margin-top: -5px;
+  overflow-wrap: anywhere;
+}
+.setup-code {
+  user-select: all;
+}
+.solver-list,
+.solver-panel {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.solver-list > * + * {
+  margin-top: 5px;
+}
+.solver-list details + details {
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.solver-list code {
+  margin-left: 5px;
+  font: 11px var(--mono);
+  color: var(--gray);
+}
+.solver-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 8px 0 0;
+  color: var(--soft);
+}
+.solver-facts dt {
+  color: var(--gray);
+}
+.solver-facts dd {
+  margin: 0;
+}
 .memberbar button:first-child {
   padding-left: 2px;
 }
@@ -1508,4 +1591,20 @@ pre {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.api-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 8px 14px;
+}
+.api-guide .api-base {
+  grid-column: 1 / -1;
+}
+.api-guide [hidden] {
+  display: none;
+}
+#apiCommand {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
