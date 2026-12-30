@@ -23,7 +23,7 @@ python -m edgewright serve --open -w ./lab-pair
 
 ![样例工作台](workbench.png)
 
-启动时可用 `--view architect` 直接打开团队编排，用 `--view team` 进入成员视图，或用 `--view collab` 打开协作中心。默认仍进入设计工作台。点击右上角的月亮或太阳切换工作台明暗主题。
+点击顶部 **[模型接入](models.md)** 给各岗位选择模型。启动时可以用 `--view models` 直达接入页，或用 `--view architect` 直接打开团队编排，用 `--view team` 进入成员视图，或用 `--view collab` 打开协作中心。默认仍进入设计工作台。点击右上角的月亮或太阳切换工作台明暗主题。
 
 ## 自己建组
 
@@ -132,6 +132,8 @@ python -m edgewright serve --open -w ./real-board
 ```
 
 ## 模型和宿主
+
+工作台在本机运行，浏览器连接 `127.0.0.1`。项目文件、工单和本地计算都在当前电脑上。日常单机开发直接使用浏览器即可，桌面快捷方式也能启动相同服务。另装窗口程序不会改变远端推理速度。需要定时处理工单时，可单独运行 `watch`。使用外部模型前请确认允许发送的工程内容。
 
 从 [桌面 MCP 接入](desktop.md) 或 [按成员配置模型 API](models.md) 选择一种起点。`new layout --profile lab` 给新成员选择已注册的 `lab` 配置。`bind layout host` 让已有成员回到宿主模式。使用和项目相同的 `-w` 路径。
 

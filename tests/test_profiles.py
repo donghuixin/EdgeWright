@@ -85,6 +85,99 @@ class ProfileTests(unittest.TestCase):
             name, "chat", "unit", base_url=self.base, key_env="EW_TEST_KEY"
         )
 
+    def test_official_profiles_are_local_and_do_not_expose_roots(self):
+        cases = [
+            ("responses", "oai", "gpt-4.1", "responses", "openai"),
+            ("chat", "oai-chat", "gpt-4.1-mini", "chat", "openai"),
+            ("deepseek", "ds", "deepseek-chat", "chat", "deepseek"),
+        ]
+        with (
+            patch.dict(os.environ, OPENAI_API_KEY="", DEEPSEEK_API_KEY=self.secret),
+            patch("edgewright.transport.generate") as generate,
+        ):
+            for kind, profile, model, protocol, family in cases:
+                result = models.add_official(kind, profile, model)
+                self.assertEqual(result, {"id": profile})
+                cfg = models.resolve(profile)
+                self.assertEqual(cfg["provider"], protocol)
+                self.assertEqual(cfg["model"], model)
+                root = (
+                    "https://api.deepseek.com"
+                    if family == "deepseek"
+                    else "https://api.openai.com/v1"
+                )
+                self.assertEqual(cfg["base_url"], root)
+                self.assertEqual(cfg["key_env"], family.upper() + "_API_KEY")
+            listed = models.available(enable_models=True)
+            self.assertEqual([m["family"] for m in listed[2:]], [c[-1] for c in cases])
+            self.assertEqual([m["ready"] for m in listed[2:]], [False, False, True])
+            self.assertNotIn("base_url", json.dumps(listed))
+            self.assertNotIn("https://", json.dumps(listed))
+            self.assertNotIn(self.secret, json.dumps(listed))
+            self.assertNotIn(self.secret, self.config.read_text("utf8"))
+            self.assertEqual(models.available(details=True)[-1]["base_url"], root)
+            generate.assert_not_called()
+
+    def test_official_creation_rejects_sensitive_inputs_and_replacement(self):
+        self.add()
+        before = self.config.read_bytes()
+        for invalid in [
+            "sk-example",
+            "SK_proj_EXAMPLE",
+            "ghp_example",
+            "github_pat_example",
+            "AIzaExample",
+            "bearer-test",
+            "DEEPSEEK_API_KEY",
+            "x" * 32,
+            "https://example.com",
+            "q?secret",
+            "../bad",
+            "a b",
+            "a\n",
+            "",
+            None,
+            [],
+        ]:
+            for args in (("chat", "lab2", invalid), ("chat", invalid, "model")):
+                with self.assertRaises(ValueError) as error:
+                    models.add_official(*args)
+                if invalid:
+                    self.assertNotIn(str(invalid), str(error.exception))
+        for kind in ("anthropic", "other", "openai", {}, None):
+            with self.assertRaises(ValueError):
+                models.add_official(kind, "new", "model")
+        for profile in ("lab", "host", "codex", "USER", "123"):
+            with self.assertRaises(ValueError):
+                models.add_official("chat", profile, "unit")
+        for option in ("replace", "base_url", "key_env", "api_key"):
+            with self.assertRaises(TypeError):
+                models.add_official("chat", "new", "unit", **{option: "x"})
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(self.server.sent, [])
+
+    def test_api_family_requires_exact_protocol_and_root(self):
+        cases = [
+            ("chat", "https://api.openai.com.example.org/v1"),
+            ("responses", "https://api.openai.com/v1/proxy"),
+            ("anthropic", "https://api.openai.com/v1"),
+            ("responses", "https://api.deepseek.com"),
+            ("chat", "https://api.deepseek.com/v1"),
+            ("chat", self.base),
+        ]
+        for i, (provider, root) in enumerate(cases):
+            models.add(
+                "openai-" + str(i),
+                provider,
+                "deepseek-chat",
+                base_url=root,
+                key_env="EW_TEST_KEY",
+            )
+        choices = Bench(Company(self.project)).dispatch("status", {})["models"][2:]
+        self.assertEqual([m["family"] for m in choices], ["other"] * len(cases))
+        for _, url in cases:
+            self.assertNotIn(url, json.dumps(choices))
+
     def test_cli_from_profile_to_verified_report(self):
         self.cli(
             "models",

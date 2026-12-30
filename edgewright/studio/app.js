@@ -354,13 +354,14 @@ function render() {
   document.title = S.name + ' · EdgeWright';
   $('project').innerHTML =
     ic('folder') + `<strong>${esc(S.name)}</strong>` + (demo ? tag(demo) : '') + ic('down', 14);
-  $('nav').innerHTML = [
-    ['work', 'board', '设计工作台'],
-    ['team', 'team', '工程团队'],
-    ['eda', 'terminal', '嘉立创 EDA'],
-  ]
-    .map(([v, i, n]) => btn('mode', i, n, v, mode === v ? 'active' : ''))
-    .join('');
+  $('nav').innerHTML =
+    [
+      ['work', 'board', '设计工作台'],
+      ['team', 'team', '工程团队'],
+      ['eda', 'terminal', '嘉立创 EDA'],
+    ]
+      .map(([v, i, n]) => btn('mode', i, n, v, mode === v ? 'active' : ''))
+      .join('') + btn('models', 'chip', '模型接入', '', 'model-entry');
   $('topline').innerHTML =
     `<div class="bread">${ic('layers')}<b>${mode === 'team' ? '岗位与成员' : mode === 'eda' ? '原生编辑器' : '工程空间'}</b>${ic('right', 12)}<span>${esc(S.name)}</span></div>` +
     `<div class="spacer"></div>${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'quiet-btn')}${btn('wish', 'wand', '输入需求', '', 'quiet-btn')}${btn('plan', 'layers', '排程', '', 'quiet-btn')}${btn('assign', 'add', '派工', '', 'outline')}${btn('run', 'play', '运行就绪工单', '', 'primary')}`;
@@ -653,7 +654,7 @@ function renderTeam() {
       ${problems.map((t) => btn('task', 'right', '#' + t.id + ' ' + (t.summary || t.title), t.id, 'ew-problem', t.title + ' · ' + (t.summary || '查看原因'))).join('')}
       <div class="ew-load" aria-hidden="true"><i style="width:${assignments.length ? (100 * done) / assignments.length : 0}%"></i></div>
       <button class="model-binding" data-op="binding" data-v="${esc(a.id)}" title="${esc(modelName(m))} · 切换模型">
-        ${ic(m.provider === 'host' ? 'terminal' : 'wand')}<span>${esc(modelName(m))}</span>
+        ${ic(m.provider === 'host' ? 'terminal' : 'wand')}<span>${esc(modelName(m))}</span><b>切换</b>
         ${tag(accessLabel(m), !m.ready || (m.provider !== 'host' && !authorized(m)) ? 'review' : 'muted')}${ic('down', 14)}
       </button>
       <div class="memberbar">${btn('filter', 'list', '已交付 ' + done + '/' + assignments.length, a.id)}<div class="spacer"></div>${ico('profile', 'file', '岗位与笔记', a.id)}${ico('pause', a.paused ? 'play' : 'pause', a.paused ? '恢复' : '暂停', a.id)}${btn('assign', 'add', '派工', a.id, 'outline')}</div></article>`;
@@ -804,7 +805,7 @@ function changeProfile(id, reopenTask) {
     info('当前接入', modelName(m)) +
       profileField(m.id) +
       msg('只影响这名工程师尚未领取的研判工单。已完成的交付和本地工程计算保持不变。') +
-      btn('models', 'link', '查看配置与接入教程', '', 'outline'),
+      btn('models', 'link', '查看配置与接入教程', id, 'outline'),
     async ({ profile }) => {
       if (m.id !== profile) {
         await api('member', { agent: id, profile });
@@ -817,9 +818,25 @@ function changeProfile(id, reopenTask) {
   );
   initProfileField();
 }
-function connections() {
-  const commands = (lines) =>
-    `<pre>${lines.map((line) => `<span class="setup-code">${esc(line)}</span>`).join('\n')}</pre>`;
+function connections(active = 'codex', agentId = current()?.id, chosen = '', note = '') {
+  const codex = models().find((m) => m.provider === 'codex');
+  const summary = (family) => {
+    const entries = models().filter((m) => m.family === family);
+    if (!entries.length) return '添加配置';
+    const ready = entries.filter((m) => m.ready);
+    return ready.length ? ready.length + ' 项可选 · ' + accessLabel(ready[0]) : '已配置 · 缺少密钥';
+  };
+  const cards = [
+    ['codex', 'terminal', 'Codex CLI', codex?.ready ? '已检测 · ' + accessLabel(codex) : '未检测到 CLI'],
+    ['host', 'net', 'Antigravity', '桌面 MCP'],
+    ['deepseek', 'layers', 'DeepSeek API', summary('deepseek')],
+    ['openai', 'bolt', 'OpenAI API', summary('openai')],
+  ]
+    .map(
+      ([id, icon, name, status]) => `<button type="button" data-access="${id}">
+      <i>${ic(icon, 20)}</i><b>${name}</b><small>${status}</small>${ic('ok', 15)}</button>`,
+    )
+    .join('');
   const entries = models()
     .map((m) => {
       const count = S.agents.filter((a) => (a.profile || 'host') === m.id).length;
@@ -829,24 +846,42 @@ function connections() {
       ${!m.ready ? msg(modelHint(m)) : ''}</div>`;
     })
     .join('');
+  const assign = S.agents.length
+    ? `<div class="bind-line">
+         ${field('target', '工程师', `<select id="accessAgent">${S.agents.map((a) => opt(a.id, a.name, agentId === a.id)).join('')}</select>`)}
+         ${field('pick', '专业研判模型', `<select id="accessProfile"></select>`)}
+         <button type="button" id="accessBind" class="primary">保存绑定</button>
+       </div><p id="bindNote" class="quiet" aria-live="polite"></p>`
+    : `<div class="access-help"><span>添加工程师后，即可为每人分配模型。</span>${btn('new', 'add', '新建工程师', '', 'outline')}</div>`;
   dialog(
     '模型接入',
     (S.models_error ? `<div class="amber" role="alert">${esc(S.models_error)}</div>` : '') +
-      `<div class="model-list">${entries}</div>` +
-      msg('接入配置保存在本机用户账户下，工程师绑定保存在项目中。以上状态仅反映本地配置与启动授权。') +
-      title('派发第一张研判工单') +
-      msg(
-        '新建工程师或在成员卡片上切换模型。点击「派工」，选「专业研判」并写明要求。打开工单，确认调用一次，或让已接入的桌面客户端领取。',
-      ) +
-      title('使用桌面客户端') +
-      msg(
-        '在仓库根目录运行对应命令，将输出合并到客户端的 MCP 配置。Claude Desktop 和 VS Code 可分别将命令末尾换成 claude 和 vscode。重启客户端后，提供项目的绝对路径，请它列出并领取研判工单。',
-      ) +
-      commands(['python -m edgewright.desktop codex', 'python -m edgewright.desktop antigravity']) +
-      title('生成 API 配置命令') +
-      msg('这里只填模型 ID 和环境变量名。请勿粘贴密钥。复制命令，在仓库根目录运行。') +
-      `<div id="apiGuide" class="api-guide">
+      `<div class="access-grid" role="group" aria-label="选择接入方式">${cards}</div>
+      <section id="cliSetup" class="access-pane">
+        <b>本机命令行</b>
+        <p>${codex?.ready ? '已找到 Codex CLI。请确认本机已登录，再给工程师绑定 Codex CLI。' : '请先安装并登录原生 Codex CLI，确认终端能找到 codex。'}</p>
+        ${
+          authorized(codex || {})
+            ? msg('本次已允许逐单确认。打开「专业研判」工单后可确认调用一次。')
+            : `<p>若要在工作台执行研判，请将下方目录替换为当前工作目录，再用此命令启动。</p>
+          <pre>python -m edgewright serve --open --enable-codex -w "项目目录"</pre>`
+        }
+        <details><summary>通过 Codex 桌面端领取工单</summary>
+          <p>运行下方命令生成 MCP 配置，合并到客户端并重启。给工程师绑定「桌面宿主 · MCP」。</p>
+          <pre>python -m edgewright.desktop codex</pre>
+        </details>
+      </section>
+      <section id="mcpSetup" class="access-pane" hidden>
+        <b>Antigravity 桌面端 · MCP</b>
+        <p>当前工作台支持由桌面端领取工单，尚未接入 Antigravity CLI 直调。</p>
+        <pre>python -m edgewright.desktop antigravity</pre>
+        <p>在仓库目录执行命令，把输出合并到客户端的 MCP 配置并重启。选择「桌面宿主 · MCP」，在 Antigravity 中指定项目路径并领取研判工单。其他已接入的宿主也能领取。</p>
+      </section>
+      <section id="apiSetup" class="access-pane" hidden>
+        <b>新增 API 配置</b>
+        <div id="apiGuide" class="api-guide">
         <label class="field"><span>服务与接口</span><select id="apiKind">
+          <option value="deepseek">DeepSeek · Chat Completions</option>
           <option value="responses">OpenAI · Responses</option>
           <option value="chat">OpenAI · Chat Completions</option>
           <option value="anthropic">Anthropic · Claude</option>
@@ -855,24 +890,133 @@ function connections() {
           <option value="loopback">本机模型 · Chat Completions</option>
         </select></label>
         <label class="field"><span>配置名</span><input id="apiAlias" maxlength="56" autocomplete="off"></label>
-        <label class="field"><span>模型 ID</span><input id="apiId" placeholder="填入服务商提供的模型 ID" maxlength="160" autocomplete="off"></label>
+        <label class="field"><span>模型 ID</span><input id="apiId" placeholder="填入账户可用的模型 ID" maxlength="160" autocomplete="off"></label>
         <label class="field"><span>密钥环境变量名</span><input id="apiEnv" maxlength="128" autocomplete="off"></label>
         <label class="field api-base"><span>API 根地址</span><input id="apiBase" maxlength="255" autocomplete="off"></label>
       </div>
-      <pre id="apiCommand" aria-live="polite"></pre>
-      <button type="button" class="outline" id="copyCommand">复制配置命令</button>` +
-      msg('在同一终端设置环境变量后启动工作台。可用 python -m edgewright models list 检查配置。') +
-      title('逐单授权') +
-      msg('将命令中的目录换成当前项目路径。仅使用 Codex CLI 时可将 --enable-models 改成 --enable-codex。') +
-      commands(['python -m edgewright serve --open --enable-models -w "项目目录"']),
+      <div class="access-help"><span>请在本机设置密钥环境变量，勿粘贴密钥。</span>
+        <button type="button" class="primary" id="saveOfficial">${ic('save')}保存本机配置</button>
+      </div>
+      <p id="apiError" role="alert"></p>
+      <details id="commandDetails"><summary>终端配置命令</summary>
+        <pre id="apiCommand"></pre>
+        <button type="button" class="outline" id="copyCommand">复制配置命令</button>
+      </details>
+      <details><summary>如何授权 API 调用</summary>
+        <p>在设置好环境变量的终端中，替换项目目录并重新启动。打开研判工单后逐单确认。</p>
+        <pre>python -m edgewright serve --open --enable-models -w "项目目录"</pre>
+      </details>
+      </section>
+      <p id="accessResult" role="status">${esc(note)}</p>
+      ${assign}
+      <details class="access-existing"><summary>本机配置与绑定人数（${models().length}）</summary>
+        <div class="model-list">${entries}</div>
+      </details>
+      <p class="access-safety">${ic('shield')}保存配置或绑定不会发起模型请求。状态来自本机检测，未测试远端连接。</p>`,
     null,
     '',
     true,
   );
-  initApiGuide();
+  modal.classList.add('access');
+  const pane = $('dialogForm'),
+    target = $('accessAgent'),
+    profile = $('accessProfile');
+  const selectPane = (id) => {
+    pane
+      .querySelectorAll('[data-access]')
+      .forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.access === id)));
+    $('cliSetup').hidden = id !== 'codex';
+    $('mcpSetup').hidden = id !== 'host';
+    $('apiSetup').hidden = ['codex', 'host'].includes(id);
+    active = id;
+    $('dialogError').textContent = '';
+  };
+  const updateBinding = () => {
+    const old = binding(target.value),
+      next = models().find((m) => m.id === profile.value);
+    $('accessBind').disabled = !next || old.id === next.id;
+    $('bindNote').textContent =
+      '当前使用 ' + modelName(old) + '。' + (next ? modelHint(next) : '请先保存上方配置。');
+  };
+  function populate(prefer = '') {
+    if (!target) return;
+    const matches = models().filter((m) => (m.family || m.provider) === active);
+    const prev = binding(target.value).id;
+    const pick = models().some((m) => m.id === prefer)
+      ? prefer
+      : matches.find((m) => m.id === prev)?.id || matches.find((m) => m.ready)?.id || matches[0]?.id;
+    profile.innerHTML =
+      (pick ? '' : '<option value="" disabled selected>请先添加配置</option>') +
+      models()
+        .map((m) => opt(m.id, modelName(m) + ' / ' + accessLabel(m), m.id === pick))
+        .join('');
+    updateBinding();
+  }
+  async function save(action, params) {
+    if (loading) return;
+    const agent = target?.value;
+    try {
+      await api(action, params);
+      await refresh();
+      if (modal.open && $('dialogForm') === pane)
+        connections(
+          active,
+          agent,
+          params.profile,
+          action === 'member'
+            ? '已更新 ' + agentName(agent) + ' 的研判模型。'
+            : '已保存 ' + params.profile + '。' + (agent ? '请选择工程师并确认绑定。' : '请添加工程师。'),
+        );
+    } catch (err) {
+      if ($('dialogForm') === pane) $('dialogError').textContent = err.message;
+      else failure(err);
+    }
+  }
+  if (target) {
+    target.onchange = updateBinding;
+    profile.onchange = () => {
+      const model = models().find((m) => m.id === profile.value);
+      const family = model.family || model.provider;
+      if (family !== active || (family === 'openai' && model.provider !== $('apiKind').value))
+        choose(family, model);
+      updateBinding();
+    };
+    $('accessBind').onclick = () => save('member', { agent: target.value, profile: profile.value });
+  }
+  const choose = (id, model) => {
+    if (['codex', 'host'].includes(id)) selectPane(id);
+    else {
+      $('apiKind').value =
+        id === 'deepseek'
+          ? id
+          : id === 'openai'
+            ? model?.provider || 'responses'
+            : ['gemini', 'anthropic'].includes(model?.provider)
+              ? model.provider
+              : 'gateway';
+      $('apiKind').onchange();
+    }
+    populate(model?.id);
+  };
+  initApiGuide((family) => {
+    selectPane(family);
+    populate();
+  }, save);
+  for (const button of pane.querySelectorAll('[data-access]'))
+    button.onclick = () => {
+      if (active !== button.dataset.access) choose(button.dataset.access);
+    };
+  choose(
+    active,
+    models().find((m) => m.id === chosen),
+  );
+  pane.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+  pane.querySelector('.dialogbody').scrollTop = 0;
+  if (note) $('accessResult').scrollIntoView({ block: 'nearest' });
 }
-function initApiGuide() {
+function initApiGuide(selectFamily, save) {
   const defaults = {
+    deepseek: ['deepseek', 'DEEPSEEK_API_KEY'],
     responses: ['my-openai', 'OPENAI_API_KEY'],
     chat: ['my-chat', 'OPENAI_API_KEY'],
     anthropic: ['my-claude', 'ANTHROPIC_API_KEY'],
@@ -884,7 +1028,9 @@ function initApiGuide() {
     env = $('apiEnv'),
     base = $('apiBase'),
     output = $('apiCommand');
-  const copy = $('copyCommand');
+  const copy = $('copyCommand'),
+    create = $('saveOfficial');
+  const official = () => ['deepseek', 'responses', 'chat'].includes(kind.value);
   function updateCommand() {
     const local = kind.value === 'loopback',
       custom = local || kind.value === 'gateway';
@@ -892,8 +1038,12 @@ function initApiGuide() {
       model = $('apiId').value.trim();
     const root = base.value.trim(),
       key = env.value.trim();
-    const provider = custom ? 'chat' : kind.value;
+    const deepseek = kind.value === 'deepseek';
+    const provider = custom || deepseek ? 'chat' : kind.value;
+    create.disabled = true;
+    $('apiError').textContent = '';
     const invalid = (reason) => {
+      $('apiError').textContent = reason;
       output.textContent = reason;
       copy.disabled = true;
     };
@@ -903,6 +1053,14 @@ function initApiGuide() {
       /^(host|local|bound|human|codex|ceo|owner|boss|gm|con|prn|aux|nul|(?:com|lpt)\d)$/.test(alias)
     )
       return invalid('请用小写字母开头，避开保留名称。');
+    if (
+      [alias, model, key].some((s) =>
+        /(?:^|[._-])(?:sk[-_]|rk[-_]|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|akia|aiza|eyJ|bearer)|[a-z0-9]{24,}/i.test(
+          s,
+        ),
+      )
+    )
+      return invalid('请勿输入密钥，只需填写公开的配置名和模型 ID。');
     if (models().some((m) => m.id === alias)) return invalid('配置名已存在，请换一个名称。');
     if (model && !/^[A-Za-z0-9][A-Za-z0-9_./:+-]*$/.test(model))
       return invalid('请检查模型 ID。含特殊符号的 ID 请在终端单独配置。');
@@ -923,19 +1081,32 @@ function initApiGuide() {
     }
     output.textContent =
       `python -m edgewright models add ${alias} --provider ${provider} --model ${model || 'my-model'}` +
-      (custom ? ` --base-url "${root}"` : '') +
+      (deepseek ? ' --base-url "https://api.deepseek.com"' : custom ? ` --base-url "${root}"` : '') +
       (local ? ' --no-key' : ` --key-env ${key}`);
     copy.disabled = !model;
+    if (official() && model && (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(model) || model.includes('..'))) {
+      $('apiError').textContent = '此模型 ID 请使用下方终端命令配置。';
+      return;
+    }
+    create.disabled = !official() || !model || !!S.models_error;
   }
   kind.onchange = () => {
     const local = kind.value === 'loopback';
     [$('apiAlias').value, env.value] = defaults[kind.value];
     env.disabled = local;
+    env.readOnly = official();
+    create.hidden = !official();
+    $('commandDetails').open = !official();
+    const family = !official() ? 'other' : kind.value === 'deepseek' ? 'deepseek' : 'openai';
+    selectFamily(family);
+    const initial = $('apiAlias').value;
+    for (let i = 2; models().some((m) => m.id === $('apiAlias').value); i++)
+      $('apiAlias').value = initial + '-' + i;
     env.placeholder = local ? '免密 · 本机回环' : '';
     base.disabled = !local && kind.value !== 'gateway';
     base.closest('label').hidden = base.disabled;
     base.value = local ? 'http://127.0.0.1:11434/v1' : '';
-    $('apiId').value = '';
+    $('apiId').value = kind.value === 'deepseek' ? 'deepseek-flash' : '';
     updateCommand();
   };
   $('apiGuide').oninput = updateCommand;
@@ -947,7 +1118,12 @@ function initApiGuide() {
       notify('请手动复制上方命令');
     }
   };
-  kind.onchange();
+  create.onclick = () =>
+    save('add_official', {
+      kind: kind.value,
+      profile: $('apiAlias').value.trim(),
+      model: $('apiId').value.trim(),
+    });
 }
 function hire(role = '') {
   const active = role || 'layout';
@@ -1313,7 +1489,7 @@ async function taskDetails(id, attempt) {
   if (pending) {
     if (!waiting && runnable(model)) actions += btn('model', 'wand', '执行模型研判', id, 'primary');
     actions += btn('taskBinding', 'knob', '切换模型', id, 'outline');
-    if (!runnable(model)) actions += btn('models', 'link', '接入教程', '', 'outline');
+    if (!runnable(model)) actions += btn('models', 'link', '接入教程', t.agent, 'outline');
   }
   if (!past && t.state === 'failed') actions += btn('retry', 'refresh', '重试', id, 'outline');
   if (!past && currentJob(t) && t.state !== 'running')
@@ -1433,10 +1609,12 @@ async function operate(op, v) {
     case 'new':
       hire(v);
       break;
-    case 'models':
-      await refresh();
-      connections();
+    case 'models': {
+      // The latest status already contains the local profiles. Opening the panel needs no round trip.
+      const selected = v ? binding(v) : null;
+      connections(selected?.family || selected?.provider || 'codex', v || current()?.id, selected?.id);
       break;
+    }
     case 'binding':
       changeProfile(v);
       break;
@@ -1866,7 +2044,7 @@ async function init() {
     } else throw e;
   }
   if (startupView === 'team') await operate('mode', 'team');
-  else if (startupView === 'architect' || startupView === 'collab') await operate(startupView);
+  else if (['architect', 'collab', 'models'].includes(startupView)) await operate(startupView);
   setInterval(async () => {
     if (loading || polling || modal.open || document.hidden) return;
     polling = true;

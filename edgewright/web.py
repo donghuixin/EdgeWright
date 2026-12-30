@@ -15,7 +15,7 @@ from edgewright_mcp.native import find_lceda_executable
 
 from .catalog import clean, encode, key
 from .company import Company
-from .models import available
+from .models import add_official, available
 from .service import native, preview_path, request
 from .solver_catalog import SOLVERS
 from .workflow import documents
@@ -29,6 +29,7 @@ ASSETS = {
     "/report.css": ("report.css", "text/css"),
     "/report.js": ("report.js", "text/javascript"),
     "/planner.js": ("planner.js", "text/javascript"),
+    "/access.css": ("access.css", "text/css"),
     "/planner.css": ("planner.css", "text/css"),
     "/portraits.js": ("portraits.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
@@ -73,6 +74,10 @@ class Bench:
             with self.lock:
                 return {"project": self.resolve(params["id"], True).workspace.name}
         c = self.resolve(project)
+        if action == "add_official":
+            if set(params) != {"kind", "profile", "model"}:
+                raise ValueError("只允许选择服务、配置名和模型 ID")
+            return add_official(**params)
         if action == "status":
             status = c.status()
             docs = documents(c, status["inputs"])
@@ -245,7 +250,7 @@ def serve(
         server.bench.enable_codex = enable_codex
         server.bench.enable_models = enable_models
         url = f"http://127.0.0.1:{server.server_port}/#{server.bench.token}"
-        if view in ("architect", "team", "collab"):
+        if view in ("architect", "team", "collab", "models"):
             url += "/" + view
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:

@@ -19,7 +19,28 @@
 
 以下命令从仓库根目录运行。每个配置绑定一个协议、模型 ID、根地址和密钥环境变量名。配置名用小写英文字母开头，可以包含数字、短横线或下划线。`host`、`codex`、`local` 和 `bound` 为保留名。先选一种方式即可。
 
-**使用图形向导**时，进入 **工程团队 → 模型接入 → 生成 API 配置命令**。选择服务，输入配置名、模型 ID 和密钥环境变量名。网关和本机模式还需核对根地址。点 **复制配置命令**，在仓库根目录运行，再按下文设置环境变量。向导只生成命令，无需把密钥交给浏览器。配置一次即可，无需重复执行示例中的 `models add`。
+点工作台顶部「嘉立创 EDA」右侧的 **模型接入**，也可以直接启动到这一页。请把 `./mixed` 换成自己的工作目录。
+
+```bash
+python -m edgewright serve --open --view models -w ./mixed
+```
+
+![模型接入面板，选择 DeepSeek API 后可保存本机配置并绑定到工程师](model-access.png)
+
+1. 选择接入方式。**Codex CLI** 会检查本机可执行文件，登录情况需要单独确认。**Antigravity** 通过[桌面 MCP](desktop.md) 领取 `host` 工单，目前不支持由工作台直调 Antigravity CLI。绑定 `host` 的工单可以被其他已接入的桌面宿主领取。
+2. 如果选 **DeepSeek API** 或 **OpenAI API**，输入不重复的配置名和公开模型 ID，点 **保存本机配置**。已有配置可以直接在下方选用。若用其他服务，从「服务与接口」选择协议，在「终端配置命令」里复制命令并在仓库目录运行。不要把密钥输入工作台。
+3. 选择工程师和专业研判模型，点 **保存绑定**。当前绑定显示在下方。没有成员时先点 **新建工程师**。配置由本机账户共享，绑定记录在当前项目中。
+4. 点选、保存与绑定都不会发起模型调用。「已检测」表示本机找到程序。「未授权」表示本次启动未开启直接调用。需要时使用 `serve --enable-codex` 或 `serve --enable-models` 重新启动，打开具体专业研判工单并逐次确认。调用时才会向所选模型服务发送该单的工作包。
+
+### DeepSeek
+
+界面预设使用 [DeepSeek 官方兼容接口](https://api-docs.deepseek.com/zh-cn/)，默认填入 `deepseek-flash`，可改为账户可用的模型 ID。在 PowerShell 7 同一窗口内输入密钥并启动。已通过界面保存同名配置时跳过 `models add`。
+
+```powershell
+$env:DEEPSEEK_API_KEY = Read-Host "DeepSeek API Key" -MaskInput
+python -m edgewright models add deepseek --provider chat --base-url https://api.deepseek.com --key-env DEEPSEEK_API_KEY --model deepseek-flash
+python -m edgewright serve --open --view models --enable-models -w ./mixed
+```
 
 ### OpenAI
 
@@ -91,7 +112,7 @@ python -m edgewright models test lab
 
 ## 2. 为工程师分配模型
 
-在 **工程团队 → 模型接入** 查看可用配置。新成员在 **新建工程师 → 专业研判模型** 选择，已有成员点卡片上的模型名称，选择配置后点 **保存接入**。正在执行的工单结束后才可换绑。重开旧项目时，历史成员默认使用 `host`。
+在顶部 **模型接入 → 本机配置与绑定人数** 查看可用配置。新成员在 **新建工程师 → 专业研判模型** 选择，已有成员点卡片上的模型名称，选择配置后点 **保存接入**。正在执行的工单结束后才可换绑。重开旧项目时，历史成员默认使用 `host`。
 
 ![在成员卡片中为一位工程师切换模型](model-binding.png)
 

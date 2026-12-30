@@ -15,7 +15,7 @@
   <a href="docs/company/architect.md">总架构师</a> ·
   <a href="#添加工程师">添加工程师</a> ·
   <a href="docs/company/desktop.md">Codex / Antigravity</a> ·
-  <a href="docs/company/models.md">接入模型 API</a> ·
+  <a href="docs/company/models.md">模型接入</a> ·
   <a href="docs/company/lceda.md">嘉立创 EDA CLI</a> ·
   <a href="docs/engineering-cases.md">工程案例</a>
 </p>
@@ -56,6 +56,12 @@ python -m edgewright serve --open -w ./lab-pair
 ```
 
 打开工序图，依次检查 **板框与禁布区 → 双层板布局提案 → 复核板框与摆件**。示例使用合成蓝图，虚线表示网络关系。`-w` 指定项目目录。示例只需生成一次，重新打开项目时直接运行最后一行。按 Ctrl+C 停止服务。
+
+**想给工程师选模型？** 点顶部「嘉立创 EDA」右侧的 **[模型接入](docs/company/models.md)**，选择 Codex CLI、Antigravity 桌面 MCP、DeepSeek API 或 OpenAI API，再选择工程师并保存绑定。也可以直达设置页。
+
+```bash
+python -m edgewright serve --open --view models -w ./lab-pair
+```
 
 ### 用自己的需求组队
 
@@ -146,7 +152,9 @@ python -m edgewright.desktop vscode --check
 
 ## 接入模型 API
 
-在 **工程团队 → 模型接入 → 生成 API 配置命令** 选择协议，填写配置名和模型 ID，复制命令到终端运行。以下示例使用 PowerShell 7，在同一终端输入密钥和账户有权限的模型 ID。`models test` 会发送一次短测试，可能产生费用。
+在顶部 **模型接入 → DeepSeek API / OpenAI API** 填写配置名和模型 ID，点击 **保存本机配置**。选好工程师及研判模型后点击 **保存绑定**。密钥留在本机环境变量中。其他兼容服务可以用「服务与接口」生成终端命令。[查看图解与授权步骤](docs/company/models.md)
+
+也可全程使用 PowerShell 7。已在界面保存过同名配置的用户跳过 `models add`。`models test` 会发送一次短测试，可能产生费用。
 
 ```powershell
 $env:OPENAI_API_KEY = Read-Host "OpenAI API Key" -MaskInput

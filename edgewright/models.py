@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +19,19 @@ DEFAULTS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta", "GEMINI_API_KEY"),
 }
 RESERVED = {"host", "codex", "bound", "local", "human"}
+_OFFICIAL = {
+    "responses": ("responses", *DEFAULTS["responses"], "openai"),
+    "chat": ("chat", *DEFAULTS["chat"], "openai"),
+    "deepseek": ("chat", "https://api.deepseek.com", "DEEPSEEK_API_KEY", "deepseek"),
+}
+_FAMILIES = {(p, root): family for p, root, _, family in _OFFICIAL.values()}
+_WRITE_LOCK = threading.Lock()
+_CREDENTIAL = re.compile(
+    r"(?:^|[._-])(?:sk[-_]|rk[-_]|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|"
+    r"akia|asia[0-9A-Z]{16}|aiza|eyJ|bearer|(?:api[-_]?)?key|token|secret|password)"
+    r"|[a-z0-9]{24,}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+    re.ASCII | re.IGNORECASE,
+)
 
 
 def path():
@@ -115,20 +129,41 @@ def add(
         output_per_million,
         currency,
     )
-    items = profiles()
-    if profile in items and not replace:
-        raise ValueError("配置名已存在，修改请显式使用 --replace")
-    items[profile] = row
-    atomic_write_json(path(), items)
+    with _WRITE_LOCK:
+        items = profiles()
+        if profile in items and not replace:
+            raise ValueError("配置名已存在，修改请显式使用 --replace")
+        items[profile] = row
+        atomic_write_json(path(), items)
     return {"id": profile, **row, "file": str(path())}
 
 
+def add_official(kind, profile, model):
+    """Create a profile from a fixed local preset. No credentials or connection test."""
+    if not isinstance(kind, str) or kind not in _OFFICIAL:
+        raise ValueError("请选择支持的官方 API 配置")
+    for value in (profile, model):
+        if (
+            not isinstance(value, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", value)
+            or ".." in value
+            or _CREDENTIAL.search(value)
+        ):
+            raise ValueError(
+                "仅填写配置别名和公开模型 ID，请勿粘贴密钥、地址或环境变量"
+            )
+    provider, root, env, _ = _OFFICIAL[kind]
+    add(profile, provider, model, base_url=root, key_env=env)
+    return {"id": profile}
+
+
 def remove(profile):
-    items = profiles()
-    if profile not in items:
-        raise ValueError("找不到可移除的 API 配置")
-    del items[profile]
-    atomic_write_json(path(), items)
+    with _WRITE_LOCK:
+        items = profiles()
+        if profile not in items:
+            raise ValueError("找不到可移除的 API 配置")
+        del items[profile]
+        atomic_write_json(path(), items)
     return {"removed": profile}
 
 
@@ -169,6 +204,7 @@ def available(
         row = {
             "id": name,
             "provider": cfg["provider"],
+            "family": _FAMILIES.get((cfg["provider"], cfg["base_url"]), "other"),
             "model": cfg["model"],
             "ready": ready,
             "enabled": enable_models,

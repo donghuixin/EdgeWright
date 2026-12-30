@@ -22,9 +22,13 @@ from edgewright.web import make_server
 class FakeChat(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.calls.append((self.path, self.headers.get("Authorization"), request))
+        self.server.calls.append(
+            (self.path, self.headers.get("Authorization"), request)
+        )
         message = {"role": "assistant", "content": "建议先核对板框与安装孔位置。"}
-        reply = json.dumps({"choices": [{"message": message, "finish_reason": "stop"}]}).encode()
+        reply = json.dumps(
+            {"choices": [{"message": message, "finish_reason": "stop"}]}
+        ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(reply)))
@@ -33,7 +37,9 @@ class FakeChat(BaseHTTPRequestHandler):
 
 
 def verify(browser, server, chat, output):
-    page = browser.new_page(viewport={"width": 1366, "height": 820}, reduced_motion="reduce")
+    page = browser.new_page(
+        viewport={"width": 1366, "height": 820}, reduced_motion="reduce"
+    )
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.set_default_timeout(6500)
@@ -54,22 +60,62 @@ def verify(browser, server, chat, output):
 
     server.bench.main.put("board", samples()["board"])
     server.bench.enable_codex = True
-    page.goto(url)
+    page.goto(url + "/models")
+    expect(modal).to_be_visible()
+    expect(modal.locator("[data-access]")).to_have_count(4)
+    expect(modal.locator("#cliSetup")).to_be_visible()
+    click('[data-access="host"]')
+    expect(modal.locator("#mcpSetup")).to_contain_text("尚未接入 Antigravity CLI")
+    click('#modal [data-op="close"]')
+    for width in (320, 375, 768, 1366):
+        page.set_viewport_size({"width": width, "height": 820})
+        entry = page.locator('#nav [data-op="models"]')
+        expect(entry).to_be_in_viewport(ratio=1)
+        entry.click()
+        click('[data-access="deepseek"]')
+        expect(modal.locator("#apiKind")).to_have_value("deepseek")
+        assert modal.locator(".dialogbody").evaluate(
+            "e => e.scrollWidth <= e.clientWidth"
+        )
+        click('#modal [data-op="close"]')
     click('nav [data-op="mode"][data-v="team"]')
-    click('[data-op="models"]')
+    click('#other [data-op="models"]')
+    click('[data-access="openai"]')
     expect(modal).to_contain_text("edgewright.desktop codex")
     expect(modal).to_contain_text("edgewright.desktop antigravity")
     expect(modal).to_contain_text("edgewright models add")
-    expect(modal.locator(".model-row").filter(has_text="my-model")).to_contain_text("未授权")
+    expect(modal.locator(".model-row").filter(has_text="my-model")).to_contain_text(
+        "未授权"
+    )
     capture("guide")
     kind = modal.locator("#apiKind")
     mid = modal.locator("#apiId")
     output_cmd = modal.locator("#apiCommand")
     copy = modal.locator("#copyCommand")
     expect(copy).to_be_disabled()
+    create = modal.locator("#saveOfficial")
+    mid.fill("sk-demo-123456")
+    expect(create).to_be_disabled()
+    expect(copy).to_be_disabled()
+    mid.fill("demo-openai")
+    create.click()
+    expect(modal.locator("#accessResult")).to_contain_text("已保存 my-openai")
+    assert models.profiles()["my-openai"]["provider"] == "responses"
+    click('[data-access="deepseek"]')
+    expect(output_cmd).to_contain_text(
+        '--base-url "https://api.deepseek.com" --key-env DEEPSEEK_API_KEY'
+    )
+    expect(create).to_be_enabled()
+    create.click()
+    expect(modal.locator("#accessResult")).to_contain_text("已保存 deepseek")
+    assert models.profiles()["deepseek"]["model"] == "deepseek-flash"
+    assert not chat.calls
     kind.select_option("gemini")
+    expect(create).to_be_hidden()
     mid.fill("gemini-demo")
-    expect(output_cmd).to_contain_text("--provider gemini --model gemini-demo --key-env GEMINI_API_KEY")
+    expect(output_cmd).to_contain_text(
+        "--provider gemini --model gemini-demo --key-env GEMINI_API_KEY"
+    )
     expect(copy).to_be_enabled()
     mid.fill("demo & echo bad")
     expect(copy).to_be_disabled()
@@ -89,7 +135,9 @@ def verify(browser, server, chat, output):
     click('.pool [data-op="new"][data-v="layout"]')
     for role, spec in server.bench.main.status()["roles"].items():
         modal.locator("#role").select_option(role)
-        shown = modal.locator("#spec [data-solver]").evaluate_all("els => els.map(e => e.dataset.solver)")
+        shown = modal.locator("#spec [data-solver]").evaluate_all(
+            "els => els.map(e => e.dataset.solver)"
+        )
         assert shown == [tool for tool in spec["tools"] if tool != "consult"], role
     modal.locator("#role").select_option("layout")
     expect(profile).to_have_value("host")
@@ -100,6 +148,17 @@ def verify(browser, server, chat, output):
     expect(modal).to_be_hidden()
     expect(binding).to_contain_text("my-model")
     capture("team")
+    click('#nav [data-op="models"]')
+    click('[data-access="deepseek"]')
+    expect(modal.locator("#accessProfile")).to_have_value("deepseek")
+    click("#accessBind")
+    expect(binding).to_contain_text("deepseek")
+    expect(modal.locator("#accessBind")).to_be_disabled()
+    modal.locator("#accessProfile").select_option("lab")
+    click("#accessBind")
+    expect(binding).to_contain_text("my-model")
+    click('#modal [data-op="close"]')
+    assert not chat.calls
     click('.memberbar [data-op="profile"]')
     click('#modal [data-solver="place"] summary')
     expect(modal.locator('[data-solver="place"] dd')).to_have_count(3)
@@ -203,7 +262,9 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
     with (
         tempfile.TemporaryDirectory() as tmp,
-        patch.dict(os.environ, EDGEWRIGHT_MODELS_FILE=str(Path(tmp).resolve() / "models.json")),
+        patch.dict(
+            os.environ, EDGEWRIGHT_MODELS_FILE=str(Path(tmp).resolve() / "models.json")
+        ),
         sync_playwright() as pw,
         ThreadingHTTPServer(("127.0.0.1", 0), FakeChat) as chat,
         make_server(Company(Path(tmp) / "Model-test")) as server,
