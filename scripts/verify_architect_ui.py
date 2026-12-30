@@ -53,6 +53,37 @@ def verify(browser, server, snapshot=None):
     if snapshot:
         page.mouse.move(0, 0)
         modal.screenshot(path=str(snapshot))
+    expect(modal.locator(".arch-group .ew-person svg")).to_have_count(11)
+    expect(modal.locator('.arch-group[data-member="mechanical"]')).to_have_attribute(
+        "draggable", "true"
+    )
+    expect(modal.locator('.arch-group[data-member="review"]')).to_have_attribute(
+        "draggable", "false"
+    )
+    source = modal.locator('[data-member="rf"]')
+    target = modal.locator('[data-member="schematic"]')
+    source.drag_to(target)
+    expect(modal.locator(".arch-group")).to_have_count(10)
+    click('[data-act="undo"]')
+    expect(modal.locator(".arch-group")).to_have_count(11)
+    click('[data-act="redo"]')
+    expect(modal.locator(".arch-group")).to_have_count(10)
+    click('[data-act="undo"]')
+    expect(source).to_be_visible()
+    merged.click()
+    expect(modal.locator("#archDetail")).to_contain_text("PCB 布局布线")
+    click('[data-solo="routing"]')
+    expect(routing).to_be_visible()
+    click('[data-act="undo"]')
+    expect(merged).to_be_visible()
+    click('[data-pane="jobs"]')
+    click('.ap-deps [data-job="0"]')
+    expect(modal.locator("#ap-job-0")).to_be_focused()
+    click("#ap-job-0 [data-worker]")
+    expect(modal.locator("#archDetail")).to_contain_text("总架构师")
+    page.keyboard.press("Escape")
+    expect(modal).to_be_visible()
+    expect(modal.locator("#archDetail")).to_be_hidden()
     choose('[data-pcb="split"]')
     expect(routing).to_be_visible()
     choose('[data-example="1"]')
@@ -64,8 +95,10 @@ def verify(browser, server, snapshot=None):
     choose('[data-example="0"]')
     choose('[data-pcb="auto"]')
     # Test an arbitrary additional manual split and recombination, not only the PCB pair.
+    click('[data-member]:has-text("元器件选型")')
     modal.locator('[data-duty="library"]').select_option("solo")
     expect(modal.locator('[data-member="library"]')).to_have_count(1)
+    click('[data-member="library"]')
     select = modal.locator('[data-duty="library"]')
     target = (
         select.locator("option").filter(has_text="物料").first.get_attribute("value")
@@ -112,8 +145,39 @@ def verify(browser, server, snapshot=None):
     expect(page.locator("#jsonText")).not_to_have_value("{}")
     click('#modal [type="submit"]')
     expect(modal).to_be_hidden()
-    page.set_viewport_size({"width": 390, "height": 844})
+    click("#colorMode")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     click('#topline [data-op="architect"]')
+    choose('[data-example="1"]')
+    for width, height in [(1100, 780), (850, 520), (740, 360), (375, 812)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for q in [
+            "#modal",
+            ".dialogbody",
+            "#archResult",
+            ".arch-list",
+            ".arch-setup",
+            ".ap-lanes",
+        ]:
+            assert page.locator(q).evaluate("e=>e.scrollWidth<=e.clientWidth+1"), (
+                q,
+                width,
+            )
+        routing.click()
+        expect(page.locator("#archDetail")).to_contain_text("PCB 布线")
+        expect(page.locator('[data-act="back"]')).to_be_in_viewport()
+        page.locator('[data-act="back"]').click()
+        expect(routing).to_be_in_viewport()
+    click('#modal [data-op="close"]')
+    click("#colorMode")
+    page.set_viewport_size({"width": 375, "height": 812})
+    click('#topline [data-op="architect"]')
+    choose('[data-example="0"]')
+    merged.click()
+    click('[data-solo="routing"]')
+    expect(routing).to_be_in_viewport()
+    click('[data-act="undo"]')
+    expect(merged).to_be_visible()
     choose('[data-example="2"]')
     expect(modal.locator(".arch-group")).to_have_count(3)
     expect(modal.locator(".arch-result")).to_contain_text("元器件")

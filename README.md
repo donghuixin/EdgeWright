@@ -68,7 +68,7 @@ python -m edgewright run -w ./u3
 python -m edgewright serve --open -w ./u3
 ```
 
-在 **协作中心**，可以让结构与 Layout 讨论板边间隙，再请独立评审复核。要持续处理本地任务，在另一个终端执行 `python -m edgewright watch -w ./u3`。退出监听会保留记录和待办。
+在团队图中点 AI 机器人查看职责，拖动合并分工，或点「拆出」分岗。调整后可以撤销。进入 **协作中心**，可以让结构与 Layout 讨论板边间隙，再请独立评审复核。要持续处理本地任务，在另一个终端执行 `python -m edgewright watch -w ./u3`。退出监听会保留记录和待办。
 
 ## 添加工程师
 

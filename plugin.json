@@ -1,7 +1,7 @@
 {
   "name": "edgewright",
   "displayName": "EdgeWright · 开物",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "面向可穿戴设备、无线传感与混合信号硬件的整机设计与嘉立创 EDA 专业版读写核验插件，支持跨域预算、引脚协同、区间与 SPICE 复核及多层车道规划。",
   "logo": "assets/logo.svg",
   "author": "Huixin Dong",

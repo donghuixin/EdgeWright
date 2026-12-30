@@ -23,7 +23,7 @@ from edgewright.web import make_server
 def verify(browser, server, snapshot=None):
     company = server.bench.main
     page = browser.new_page(
-        viewport={"width": 1440, "height": 720},
+        viewport={"width": 1440, "height": 846},
         reduced_motion="reduce",
         locale="zh-CN",
         device_scale_factor=1.25,
@@ -47,18 +47,22 @@ def verify(browser, server, snapshot=None):
         return hub.locator("#ch-" + name)
 
     def click(action, index=None):
-        old = field("error").element_handle()
+        old = field("view").element_handle()
         selector = f'[data-ch="{action}"]'
         if index is not None:
             selector += f'[data-id="{index}"]'
-        hub.locator(selector).click()
+        hub.locator(selector + ":visible").click()
         try:
             old.wait_for_element_state("hidden")
         except PlaywrightTimeoutError as exc:
             raise AssertionError((action, field("error").text_content())) from exc
 
     def select(name, key):
-        old = field("error").element_handle()
+        if name == "room" and field(name).is_hidden():
+            click("room", key)
+            expect(field(name)).to_have_value(str(key))
+            return
+        old = field("view").element_handle()
         field(name).select_option(str(key))
         old.wait_for_element_state("hidden")
         expect(field(name)).to_have_value(str(key))
@@ -77,12 +81,47 @@ def verify(browser, server, snapshot=None):
 
     open_hub()
     intro = "传感器主板 R2 · 保持 42 × 28 mm 板框，先复核 J1 的开孔和右边界。"
-    for body in [intro, "布局交接时附上连接器的坐标与角度，确认后再走线。"]:
-        field("body").fill(body)
-        click("post")
-        expect(field("log")).to_contain_text(body)
+    narrow()
+    expect(hub).to_have_accessible_name("协作中心")
+    active_tab = hub.locator('[role="tab"][aria-selected=true]')
+    active_tab.press("ArrowRight")
+    expect(active_tab).to_have_attribute("data-id", "1")
+    active_tab.press("Home")
+    expect(active_tab).to_have_attribute("data-id", "0")
+    expect(active_tab).to_be_focused()
+    field("find").fill("layout")
+    expect(hub.locator(".ch-list button:visible")).to_have_count(1)
+    field("find").clear()
+    expect(hub.locator(".ch-list .ch-avatar svg")).to_have_count(4)
+    field("body").fill(intro)
+    click("post")
+    expect(field("log")).to_contain_text(intro)
+    hub.locator('[data-ch="invite"]').click()
+    field("body").fill("首轮试装之前，结构和布局各要确认哪些尺寸？")
+    for member in ("mechanical", "layout"):
+        hub.locator(f'[name=vote][value="{member}"]').check()
+    click("discuss")
+    discussion = company.status()["tasks"][-2:]
+    answers = {
+        "mechanical": "我先核对 J1 插座的出板长度和外壳开窗，再复核两个安装孔的间距。",
+        "layout": "我会先锁定安装孔和 J1，再检查 U3 与板边的距离。确认禁布区后再走线。",
+    }
+    for t in discussion:
+        ticket = company.claim("host", t["id"])
+        company.complete(ticket["run"], ticket["token"], answers[t["agent"]])
+    click("refresh")
+    expect(field("log")).to_contain_text(answers["layout"])
+    body = "好，布局交接时附上连接器的坐标和角度。"
+    field("body").fill(body)
+    field("body").press("Control+Enter")
+    expect(field("log")).to_contain_text(body)
     private = "请根据 J1 的最新位置检查插接行程。"
+    field("body").fill("未发送的群组草稿")
     select("room", "mechanical")
+    expect(field("body")).to_have_value("")
+    hub.locator('[data-ch="space"]').click()
+    expect(field("error")).to_contain_text("导出目录")
+    assert (company.root / "people" / "mechanical" / "session.json").is_file()
     field("body").fill(private)
     click("send")
     expect(field("log")).to_contain_text(private)
@@ -90,6 +129,8 @@ def verify(browser, server, snapshot=None):
     assert task["action"] == "consult" and task["agent"] == "mechanical"
     select("room", "team")
     expect(field("log")).not_to_contain_text(private)
+    expect(field("body")).to_have_value("未发送的群组草稿")
+    field("body").clear()
     tab(1)
     select("job", task["id"])
     question = "连接器以板边还是安装孔为基准？需要保留多少插拔空间？"
@@ -97,16 +138,26 @@ def verify(browser, server, snapshot=None):
     click("ask")
     tab(0)
     expect(hub).to_contain_text(question)
-    expect(hub).to_contain_text("等待协商 · 1")
+    expect(hub.locator(".ch-question")).to_have_count(1)
+    expect(hub.locator(".ch-inbox .ch-badge")).to_have_text("1")
     if snapshot:
         page.mouse.move(0, 0)
         hub.screenshot(path=str(snapshot))
+    page.set_viewport_size({"width": 760, "height": 640})
+    narrow()
+    hub.locator('[data-ch="inbox"]').click()
+    expect(hub.locator(".ch-question")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(hub.locator(".ch-question")).to_be_hidden()
+    expect(hub).to_be_visible()
+    page.set_viewport_size({"width": 1440, "height": 720})
     hub.locator('[id^="ch-reply"]').fill("以两个安装孔中心为基准，插拔空间预留 8 mm。")
     click("reply")
     expect(hub).to_contain_text("没有等待答复的问题")
     select("room", "mechanical")
     expect(field("log")).to_contain_text("预留 8 mm")
     tab(1)
+    narrow()
     click("takeover")
     field("body").fill("已收到安装孔基准，待比对三维配合件。")
     click("human")
@@ -133,6 +184,7 @@ def verify(browser, server, snapshot=None):
     assert company.show(2)["task"]["decision"] != "accepted"
 
     tab(2)
+    narrow()
     field("source").select_option("board")
     field("baseline").select_option("1")
     field("body").fill("以安装孔中心定义 PCB 基准，改版后重新核实孔距。")
@@ -147,6 +199,7 @@ def verify(browser, server, snapshot=None):
     expect(hub).to_contain_text("PCB 基准")
 
     tab(3)
+    narrow()
     field("body").fill("复查试装结果")
     field("period").fill("300")
     click("alarm")
@@ -168,6 +221,7 @@ def verify(browser, server, snapshot=None):
     assert tasks[-1]["title"] == "核实首板交接资料" and tasks[-1]["state"] == "queued"
 
     tab(4)
+    narrow()
     field("scope").select_option("agent")
     field("target").select_option("architect")
     field("calls").fill("3")
@@ -182,7 +236,10 @@ def verify(browser, server, snapshot=None):
     open_hub()
     expect(field("log")).to_contain_text(intro)
     narrow()
-    hub.locator("summary").filter(has_text="邀请工程师讨论").click()
+    select("room", "mechanical")
+    expect(field("log")).to_contain_text(private)
+    select("room", "team")
+    hub.locator('[data-ch="invite"]').click()
     field("body").fill("U3 应放在哪里，才能降低主控发热对测温的干扰？")
     for member in ("mechanical", "layout"):
         hub.locator(f'[name=vote][value="{member}"]').check()
@@ -192,6 +249,17 @@ def verify(browser, server, snapshot=None):
     first, following = company.status()["tasks"][-2:]
     assert {first["agent"], following["agent"]} == {"layout", "mechanical"}
     assert following["deps"] == [first["id"]]
+    click("task", first["id"])
+    expect(field("job")).to_have_value(str(first["id"]))
+    field("body").fill("试装样板的温度上限以哪版需求为准？")
+    click("ask")
+    tab(0)
+    hub.locator('[data-ch="inbox"]').click()
+    narrow()
+    expect(hub.locator(".ch-question")).to_be_visible()
+    hub.locator('[id^="ch-reply"]').fill("以 R2 的温度范围为准。")
+    click("reply")
+    expect(hub.locator(".ch-inbox-btn")).to_contain_text("待答 0")
     for n in range(1, 5):
         tab(n)
         narrow()

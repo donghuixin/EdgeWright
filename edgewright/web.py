@@ -28,6 +28,9 @@ ASSETS = {
     "/collab.js": ("collab.js", "text/javascript"),
     "/report.css": ("report.css", "text/css"),
     "/report.js": ("report.js", "text/javascript"),
+    "/planner.js": ("planner.js", "text/javascript"),
+    "/planner.css": ("planner.css", "text/css"),
+    "/portraits.js": ("portraits.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/flow.js": ("flow.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
@@ -235,11 +238,15 @@ def make_server(company, port=0):
     return server
 
 
-def serve(company, port=0, launch=False, enable_codex=False, enable_models=False):
+def serve(
+    company, port=0, launch=False, enable_codex=False, enable_models=False, view="work"
+):
     with make_server(company, port) as server:
         server.bench.enable_codex = enable_codex
         server.bench.enable_models = enable_models
         url = f"http://127.0.0.1:{server.server_port}/#{server.bench.token}"
+        if view in ("architect", "team", "collab"):
+            url += "/" + view
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:
             webbrowser.open(url)

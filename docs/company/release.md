@@ -18,10 +18,10 @@ python -B -X utf8 scripts/release.py build --out E:\builds\EdgeWright --staged
 ## 2. 正式构建与自动发布
 
 ```powershell
-python -B -X utf8 scripts/release.py build --tag v0.4.0 --out E:\builds\EdgeWright
+python -B -X utf8 scripts/release.py build --tag v0.4.1 --out E:\builds\EdgeWright
 ```
 
-正式构建使用当前仓库 `HEAD` 对应的 Git 归档。`--tag` 核对版本文字，不创建标签或推送。构建会验证 ZIP 结构、核心入口、视频技能和完整性，生成 `EdgeWright-v0.4.0.zip` 与 `EdgeWright-v0.4.0.zip.sha256`。所有已跟踪文件都可能进入归档，发布前请复查工程资料和凭据未进入版本库。
+正式构建使用当前仓库 `HEAD` 对应的 Git 归档。`--tag` 核对版本文字，不创建标签或推送。构建会验证 ZIP 结构、核心入口、视频技能和完整性，生成 `EdgeWright-v0.4.1.zip` 与 `EdgeWright-v0.4.1.zip.sha256`。所有已跟踪文件都可能进入归档，发布前请复查工程资料和凭据未进入版本库。
 
 - 主分支、`codex/**` 分支推送、拉取请求、手动运行及 `v*` 标签事件会触发 Windows / Linux 与 Python 3.11 / 3.13 组合的检查和构建。任务只使用官方固定版本的 checkout 和 setup-python，项目检查使用标准库。请按 [GitHub 工作流语法](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)与[固定提交建议](https://docs.github.com/en/actions/reference/security/secure-use)复核配置。
 - 维护者确认主分支上的版本号、变更和测试结果后，按需手动创建并推送与源码完全匹配的 `v主.次.修订` 标签。请限制标签创建权限。只有新建版本标签的推送事件才进入发布任务，手动运行检查不会创建 Release。
@@ -35,7 +35,7 @@ python -B -X utf8 scripts/release.py build --tag v0.4.0 --out E:\builds\EdgeWrig
 
 ```powershell
 $homeDir = "E:\tools\EdgeWright-managed"
-$package = "E:\builds\EdgeWright\EdgeWright-v0.4.0.zip"
+$package = "E:\builds\EdgeWright\EdgeWright-v0.4.1.zip"
 $expected = Read-Host "可信发布页提供的 SHA-256 值"
 python -B -X utf8 scripts/upgrade.py install "$package" --sha256 "$expected" --home "$homeDir"
 python -B -X utf8 scripts/upgrade.py status --home "$homeDir"

@@ -39,7 +39,7 @@ function render(v) {
     '\n授权至 ' +
     new Date(v.expires * 1000).toLocaleTimeString();
   el('verdict').textContent =
-    { block: '存在阻断', review: '待复核', info: '信息交付', pass: '本项通过' }[v.verdict] || v.verdict;
+    { block: '检查未通过', review: '待复核', info: '信息交付', pass: '本项通过' }[v.verdict] || v.verdict;
   el('verdict').dataset.state = v.verdict;
   el('summary').textContent = v.result.summary || '';
   el('evidence').textContent = JSON.stringify(v.result.data, null, 2) + '\n\nSHA-256\n' + v.sha256;

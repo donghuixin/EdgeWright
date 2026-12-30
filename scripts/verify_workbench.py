@@ -1,9 +1,9 @@
 """Optional end-to-end workbench test. Use a local Chromium binary and Python Playwright."""
 
 import argparse
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import sync_playwright
@@ -22,13 +22,19 @@ def verify(browser, workspace, output, inspect_only=False):
     with make_server(company) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            page = browser.new_page(viewport={"width": 1440, "height": 920}, reduced_motion="reduce")
+            page = browser.new_page(
+                viewport={"width": 1440, "height": 920}, reduced_motion="reduce"
+            )
             page.set_default_timeout(6500)
             errors = []
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on(
                 "console",
-                lambda m: print("browser", m.text[:200]) if m.type in ("error", "warning") else None,
+                lambda m: (
+                    print("browser", m.text[:200])
+                    if m.type in ("error", "warning")
+                    else None
+                ),
             )
             page.goto(f"http://127.0.0.1:{server.server_port}/#{server.bench.token}")
 
@@ -40,7 +46,9 @@ def verify(browser, workspace, output, inspect_only=False):
                     page.screenshot(path=str(output / (file + ".png")))
 
             def click(action, value=None, prefix=""):
-                selector = f'[data-op="{action}"]' + (f'[data-v="{value}"]' if value is not None else "")
+                selector = f'[data-op="{action}"]' + (
+                    f'[data-v="{value}"]' if value is not None else ""
+                )
                 page.locator(prefix + selector).first.click()
 
             def submit():
@@ -81,6 +89,27 @@ def verify(browser, workspace, output, inspect_only=False):
             click("mode", "team", "nav ")
             capture("team")
             if not inspect_only:
+                # The full example contains deliberately failing mechanical and electrical checks.
+                assert page.locator(".member .ew-person svg").count() == 22
+                page.locator('[data-people="bad"]').click()
+                assert page.locator(".member:visible").count() > 0
+                assert page.locator('.member[data-bad="false"]:visible').count() == 0
+                page.locator("#peopleSearch").fill("柔性")
+                assert page.locator(".member:visible").count() == 1
+                page.locator(".member:visible .ew-issue-btn").click()
+                page.locator(".ew-issue-detail").get_by_text(
+                    "应接 SCL，实际接到 SDA", exact=False
+                ).first.wait_for()
+                capture("wiring-issue")
+                click("close", prefix="#modal ")
+                page.locator("#peopleSearch").fill("")
+                page.locator('[data-people="all"]').click()
+                page.set_viewport_size({"width": 375, "height": 812})
+                capture("team-phone")
+                assert page.locator("#other").evaluate(
+                    "x=>x.scrollWidth<=x.clientWidth+1"
+                )
+                page.set_viewport_size({"width": 1440, "height": 920})
                 click("new", "mechanical", ".pool ")
                 page.locator('[name="name"]').fill("结构二组")
                 submit()
@@ -101,7 +130,9 @@ def verify(browser, workspace, output, inspect_only=False):
             for name, w, h in [("small", 1080, 720), ("phone", 390, 844)]:
                 page.set_viewport_size({"width": w, "height": h})
                 capture(name)
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
             if not inspect_only:
                 click("projects")
                 page.locator('[name="id"]').fill("lab-test")
@@ -141,12 +172,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--inspect", type=Path, help="read an existing demo without changing its tasks")
+    parser.add_argument(
+        "--inspect", type=Path, help="read an existing demo without changing its tasks"
+    )
     args = parser.parse_args()
     if args.output:
         args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.browser, headless=True)
-        verify(browser, args.inspect or Path(tmp) / "Sensor-01", args.output, bool(args.inspect))
+        verify(
+            browser,
+            args.inspect or Path(tmp) / "Sensor-01",
+            args.output,
+            bool(args.inspect),
+        )
         browser.close()
     print("Workbench UI verified")

@@ -210,6 +210,12 @@ def parser():
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--open", action="store_true")
     p.add_argument(
+        "--view",
+        choices=("work", "architect", "team", "collab"),
+        default="work",
+        help="启动时打开指定工作区",
+    )
+    p.add_argument(
         "--enable-codex", action="store_true", help="启用本机用户逐单选择模型执行"
     )
     p.add_argument(
@@ -347,7 +353,7 @@ def dispatch(a):
     if cmd == "serve":
         from .web import serve
 
-        return serve(c, a.port, a.open, a.enable_codex, a.enable_models)
+        return serve(c, a.port, a.open, a.enable_codex, a.enable_models, a.view)
     if cmd == "roles":
         return c.roles()
     if cmd in ("init", "status"):

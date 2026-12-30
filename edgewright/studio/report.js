@@ -492,14 +492,14 @@
       case 'testplan':
       case 'audit':
         return (
-          heads(['受检工单', n(d.rows)], failures('阻断', d.blocked), ['待复核', n(d.unverified)]) +
+          heads(['受检工单', n(d.rows)], failures('未通过', d.blocked), ['待复核', n(d.unverified)]) +
           note(d.laboratory) +
           table(
             ['工单', '结论', '交付摘要', '复核方法'],
             d.rows,
             (p) => [
               '#' + scalar(p.task) + ' ' + scalar(p.item),
-              { pass: '通过', block: '阻断', review: '复核', info: '信息' }[p.status] || p.status,
+              { pass: '通过', block: '未通过', review: '复核', info: '信息' }[p.status] || p.status,
               p.result,
               p.verify,
             ],

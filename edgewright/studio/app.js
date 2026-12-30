@@ -1,7 +1,17 @@
+import { openPlanner, portrait } from './planner.js';
 import { Board, adapt, layerColor, layerName } from './board.js';
 import { graph, attach } from './flow.js';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  undo: 'M9 5L3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
+  redo: 'M15 5l6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',
+  moon: 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z',
+  sun: 'M17 12a5 5 0 1 0-10 0 5 5 0 0 0 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+  split: 'M3 12h4c5 0 5-7 10-7h4m-4-4 4 4-4 4M7 12c5 0 5 7 10 7h4m-4-4 4 4-4 4',
+  merge: 'M3 5h3c5 0 5 7 10 7h5m-4-4 4 4-4 4M3 19h3c5 0 5-7 10-7',
+  shield: 'M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6ZM8 12l3 3 5-6',
+  back: 'M20 12H4m6-6-6 6 6 6',
+  tasks: 'M8 4H4v17h16V4h-4M8 2h8v5H8ZM8 12h8m-8 4h6',
   architect: 'M8 3h8v5H8zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z',
   board: 'M4 3h16v18H4zM8 7h8v7H8zM8 18h2m4 0h2',
   chip: 'M5 5h14v14H5zM9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
@@ -67,11 +77,11 @@ const time = (t) => new Date(1000 * t).toLocaleTimeString('zh-CN', { hour12: fal
 const stateText = {
   superseded: '已换版',
   pass: '通过',
-  block: '阻断',
+  block: '检查未通过',
   info: '已交付',
   review: '待复核',
   done: '完成',
-  failed: '执行失败',
+  failed: '运行失败',
   queued: '待处理',
   running: '执行中',
   accepted: '已接收',
@@ -124,7 +134,8 @@ const roleIcon = (r) =>
 const stateClass = (t) => currentJob(t) && (['failed', 'block'].includes(t.state) || t.verdict === 'block');
 const boardName = { pcb: 'PCB 版图', page: '原理图', place: '布局提案' };
 const fmt = (n) => (Number.isFinite(n) ? n.toFixed(3) : '—');
-let sessionToken = location.hash.slice(1) || sessionStorage.getItem('ew-key') || '';
+const [startupKey, startupView] = location.hash.slice(1).split('/');
+let sessionToken = startupKey || sessionStorage.getItem('ew-key') || '';
 if (location.hash) {
   sessionStorage.setItem('ew-key', sessionToken);
   history.replaceState({}, '', location.pathname);
@@ -356,7 +367,7 @@ function render() {
   const done = jobsDone();
   $('status').innerHTML =
     `<span class="online"><i></i>本地项目</span><span>${ic('team', 14)} ${S.agents.length} 名成员</span><span>${ic('ok', 14)} ${done} / ${currentJobs().length} 已交付</span>
-    <span class="${issues().length ? 'amber' : ''}">${ic('issue', 14)} ${issues().length} 项阻断</span><div class="spacer"></div>
+    <span class="${issues().length ? 'amber' : ''}">${ic('issue', 14)} ${issues().length} 张异常工单</span><div class="spacer"></div>
     <span class="mono" id="gridSize"></span>${btn('mode', 'terminal', cli.probe ? 'CLI 已连接' : S.editor.installed ? 'CLI 本机可用' : 'CLI 未配置', 'eda')}<span class="mono">v${esc(S.version)}</span>`;
   if (mode === 'work') {
     renderLeft();
@@ -384,11 +395,11 @@ function renderLeft() {
   const scroll = $('roster')?.scrollTop || 0;
   $('members').innerHTML =
     title('工程团队 · ' + S.agents.length, ico('new', 'add', '新建工程师')) +
-    `<button class="row ${!agentFilter ? 'selected' : ''}" data-op="filter" data-v="">${ic('team')}<span>全部成员</span><small>${S.tasks.length}</small></button>
+    `<button class="row ${!agentFilter ? 'selected' : ''}" data-op="filter" data-v="">${ic('team')}<span>全部成员</span><small>${currentJobs().length}</small></button>
     <div id="roster">` +
     S.agents
       .map((a) => {
-        const jobs = S.tasks.filter((j) => j.agent === a.id);
+        const jobs = currentJobs().filter((j) => j.agent === a.id);
         const condition = a.paused
           ? 'paused'
           : jobs.some((t) => t.state === 'running')
@@ -398,7 +409,7 @@ function renderLeft() {
               : jobs.length && jobs.every((t) => t.state === 'done')
                 ? 'pass'
                 : 'idle';
-        return `<button class="row agent ${agentFilter === a.id ? 'selected' : ''}" data-op="filter" data-v="${esc(a.id)}" title="${esc(a.name)} · ${jobs.length} 张工单">${ic(roleIcon(a.role))}<span>${esc(a.name)}</span><i class="dot ${condition}"></i></button>`;
+        return `<button class="row agent ${agentFilter === a.id ? 'selected' : ''}" data-op="filter" data-v="${esc(a.id)}" title="${esc(a.name)} · ${jobs.length} 张工单">${portrait(a.role, S.roles[a.role]?.duties)}<span>${esc(a.name)}</span><i class="dot ${condition}"></i></button>`;
       })
       .join('') +
     (!S.agents.length ? msg('按项目需求添加岗位。') : '') +
@@ -482,7 +493,7 @@ async function loadBoard(force = false) {
   if (!source) {
     renderKey = version;
     $('empty').innerHTML =
-      `<div class="start">${ic('board', 42)}<h2>${S.agents.length ? '等待设计输入' : '从一块板开始'}</h2>
+      `<div class="start">${portrait('architect')}<h2>${S.agents.length ? '等待设计输入' : '从一块板开始'}</h2>
     <p>${S.agents.length ? '读取嘉立创图页或导入蓝图，完成布局工单后在这里查看结果。' : '写下产品需求，选择需要的工程师。也可以先试跑示例。'}</p>
       <div class="actions">${btn('architect', 'architect', '规划研发团队', '', 'primary')}${btn('wish', 'wand', '输入需求', '', 'outline')}${btn('mode', 'terminal', '连接嘉立创', 'eda', 'outline')}</div>
     ${!S.agents.length && !Object.keys(S.inputs).length ? `<div class="samples">${btn('demo', 'chip', '单人布局', 'solo')}${btn('demo', 'box', '结构 + 布局', 'pair')}${btn('demo', 'team', '22 岗联调', 'full')}</div>` : btn('put', 'upload', '导入输入', '', 'outline')} </div>`;
@@ -515,16 +526,16 @@ function renderInspector() {
       '<div class="section">' +
       info('当前工单', currentJobs().length) +
       info('已交付', jobsDone()) +
-      info('有阻断', issues().length) +
+      info('异常工单', issues().length) +
       info(
         '待模型领取',
-        S.tasks.filter((t) => t.action === 'consult' && t.state === 'queued' && !t.waiting).length,
+        currentJobs().filter((t) => t.action === 'consult' && t.state === 'queued' && !t.waiting).length,
       ) +
-      info('需补充输入', S.tasks.filter((t) => t.waiting.startsWith('待输入')).length) +
+      info('需补充输入', currentJobs().filter((t) => t.waiting.startsWith('待输入')).length) +
       '</div>' +
       title('优先处理') +
       '<div class="section">' +
-      S.tasks
+      currentJobs()
         .filter((t) => t.state === 'failed' || t.verdict === 'block' || t.waiting.startsWith('待输入'))
         .map((t) => btn('task', 'issue', '#' + t.id + ' ' + t.title, t.id, 'row'))
         .join('') +
@@ -565,7 +576,7 @@ function renderInspector() {
       (!p.pins.length ? msg('快照中无引脚映射') : '') +
       '</div>';
   } else {
-    h += `<div class="section">${info('岗位实例', S.agents.length)}${info('设计输入', Object.keys(S.inputs).length)}${info('已交付', jobsDone() + ' / ' + currentJobs().length)}${info('阻断', issues().length)}</div>`;
+    h += `<div class="section">${info('岗位实例', S.agents.length)}${info('设计输入', Object.keys(S.inputs).length)}${info('已交付', jobsDone() + ' / ' + currentJobs().length)}${info('异常工单', issues().length)}</div>`;
   }
   if (b) {
     h +=
@@ -585,7 +596,7 @@ function renderConsole() {
     selected = tab === 'issues' ? list.filter(stateClass) : list;
   const y = $('tableWrap')?.scrollTop || 0;
   const active = (t) => (t.id === activeTask ? 'active' : '');
-  let h = `<div class="cbar">${btn('tab', 'list', '工单 ' + list.length, 'tasks', tab === 'tasks' ? 'active' : '')}${btn('tab', 'issue', '阻断 ' + list.filter(stateClass).length, 'issues', tab === 'issues' ? 'active' : '')}${btn('tab', 'history', '动态', 'events', tab === 'events' ? 'active' : '')}
+  let h = `<div class="cbar">${btn('tab', 'list', '工单 ' + list.length, 'tasks', tab === 'tasks' ? 'active' : '')}${btn('tab', 'issue', '异常 ' + list.filter(stateClass).length, 'issues', tab === 'issues' ? 'active' : '')}${btn('tab', 'history', '动态', 'events', tab === 'events' ? 'active' : '')}
     <div class="spacer"></div>${current() ? btn('filter', 'close', current().name, '', 'strip') : ''}${ico('expand', 'fit', '展开或收起工单区')}</div><div id="tableWrap">`;
   if (tab === 'events') {
     h += S.events
@@ -605,12 +616,25 @@ function renderConsole() {
         )
         .join('') +
       '</tbody></table>' +
-      (!selected.length ? msg(tab === 'issues' ? '当前筛选没有阻断工单。' : '尚无工单，可在上方派工。') : '');
+      (!selected.length
+        ? msg(tab === 'issues' ? '当前筛选没有运行失败或检查未通过的工单。' : '尚无工单，可在上方派工。')
+        : '');
   }
   $('console').innerHTML = h + '</div>';
   $('tableWrap').scrollTop = y;
 }
 
+function memberState(agent, jobs) {
+  if (agent.paused) return tag('已暂停', 'muted');
+  if (jobs.some((t) => t.state === 'running')) return tag('运行中', 'info');
+  if (jobs.some((t) => t.hold?.kind === 'question')) return tag('等答复', 'review');
+  if (jobs.some((t) => t.hold?.kind === 'human')) return tag('人工接管', 'review');
+  if (jobs.some((t) => t.state === 'queued' && !t.waiting)) return tag('待领取', 'info');
+  if (jobs.some((t) => t.waiting?.startsWith('待输入'))) return tag('缺资料', 'review');
+  if (jobs.some((t) => t.waiting)) return tag('等待中', 'muted');
+  if (jobs.some((t) => !t.decision && t.verdict === 'review')) return tag('待复核', 'review');
+  return jobs.length ? tag('已交付', 'pass') : tag('空闲', 'muted');
+}
 function renderTeam() {
   const roster = S.agents;
   const card = (a) => {
@@ -618,22 +642,65 @@ function renderTeam() {
       m = binding(a.id),
       assignments = currentJobs().filter((t) => t.agent === a.id),
       done = assignments.filter((t) => t.state === 'done').length;
-    return `<article class="member"><div class="object">${ic(roleIcon(a.role), 25)}<div><b>${esc(a.name)}</b><small>${esc(a.id)} · ${esc(spec.team)}</small></div>${tag(a.paused ? '暂停' : assignments.some(stateClass) ? '有阻断' : done === assignments.length ? '空闲' : '有工单', a.paused ? 'muted' : assignments.some(stateClass) ? 'block' : 'pass')}</div>
+    const problems = assignments.filter(stateClass);
+    const attention = assignments.some(
+      (t) => t.hold || t.waiting?.startsWith('待输入') || (!t.decision && t.verdict === 'review'),
+    );
+    return `<article class="member" data-bad="${problems.length > 0}" data-open="${!!assignments.length}" data-attention="${attention}" data-key="${esc([a.name, a.id, spec.title, spec.team, ...(spec.duties || []).map(dutyLabel)].join(' '))}">
+      <div class="object">${portrait(a.role, spec.duties)}<div><b>${esc(a.name)}</b><small>${esc(spec.team)} · ${esc(a.id)}</small></div>${problems.length ? btn('task', 'issue', problems.length > 1 ? problems.length + ' 单异常' : problems[0].state === 'failed' ? '运行失败' : '检查未通过', problems[0].id, 'ew-issue-btn', '查看异常工单 #' + problems[0].id) : memberState(a, assignments)}</div>
       ${spec.duties?.length > 1 ? `<div class="arch-duties">${spec.duties.map((r) => tag(dutyLabel(r), 'info')).join('')}</div>` : ''}
-      <p>${esc(spec.mission)}</p><div class="skillset">${spec.skills.map((s) => tag(s)).join('')}</div>
+      <p>${esc(spec.mission)}</p>
+      ${problems.map((t) => btn('task', 'right', '#' + t.id + ' ' + (t.summary || t.title), t.id, 'ew-problem', t.title + ' · ' + (t.summary || '查看原因'))).join('')}
+      <div class="ew-load" aria-hidden="true"><i style="width:${assignments.length ? (100 * done) / assignments.length : 0}%"></i></div>
       <button class="model-binding" data-op="binding" data-v="${esc(a.id)}" title="${esc(modelName(m))} · 切换模型">
         ${ic(m.provider === 'host' ? 'terminal' : 'wand')}<span>${esc(modelName(m))}</span>
         ${tag(accessLabel(m), !m.ready || (m.provider !== 'host' && !authorized(m)) ? 'review' : 'muted')}${ic('down', 14)}
       </button>
-      <div class="memberbar">${btn('filter', 'list', done + ' / ' + assignments.length, a.id)}<div class="spacer"></div>${ico('profile', 'file', '岗位与笔记', a.id)}${ico('pause', a.paused ? 'play' : 'pause', a.paused ? '恢复' : '暂停', a.id)}${btn('assign', 'add', '派工', a.id, 'outline')}</div></article>`;
+      <div class="memberbar">${btn('filter', 'list', '已交付 ' + done + '/' + assignments.length, a.id)}<div class="spacer"></div>${ico('profile', 'file', '岗位与笔记', a.id)}${ico('pause', a.paused ? 'play' : 'pause', a.paused ? '恢复' : '暂停', a.id)}${btn('assign', 'add', '派工', a.id, 'outline')}</div></article>`;
   };
   $('other').innerHTML =
-    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>${S.rd_plan ? '最近方案安排 ' + S.rd_plan.groups.length + ' 人。保留未参与本版的成员。' : '让总架构师安排研发分工，或手动增员并绑定模型。'}</p></div><div class="actions">${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'outline')}${btn('models', 'link', '模型接入', '', 'outline')}${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
+    `<section class="room"><div class="heading"><div><h1>工程团队 <small>${roster.length} 人</small></h1><p>${S.rd_plan?.stale ? '工程输入已变更，请重新核对总架构师分工。' : S.rd_plan ? '方案安排 ' + S.rd_plan.groups.length + ' 位 AI · 下方按实际负责人统计当前工单' : '按岗位查看工单进度，也可以给每位 AI 绑定不同的模型。'}</p></div><div class="actions">${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'outline')}${btn('models', 'link', '模型接入', '', 'outline')}${btn('specialize', 'edit', '自定义岗位', '', 'outline')}${btn('new', 'add', '新建工程师', '', 'primary')}</div></div>
+    ${
+      roster.length
+        ? `<div class="ew-people-tools"><div role="group" aria-label="成员筛选">${[
+            ['all', '全部'],
+            ['open', '有工单'],
+            ['attention', '需跟进'],
+            ['bad', '异常'],
+          ]
+            .map(
+              ([id, label]) =>
+                `<button type="button" data-people="${id}" aria-pressed="${id === 'all'}">${label}<span></span></button>`,
+            )
+            .join('')}</div>
+     <label>${ic('search')}<input id="peopleSearch" type="search" aria-label="搜索工程师和职责" placeholder="搜索工程师或职责"></label></div>`
+        : ''
+    }
     <div class="cards">${roster.map(card).join('')}</div>
+    <p id="peopleEmpty" hidden>没有符合条件的工程师。</p>
     ${title('可用岗位 · ' + Object.keys(S.roles).length)}
     <div class="pool">${Object.entries(S.roles)
       .map(([r, s]) => btn('new', roleIcon(r), s.title, r, 'outline'))
       .join('')}</div></section>`;
+  if (!roster.length) return;
+  const controls = [...$('other').querySelectorAll('[data-people]')];
+  const members = [...$('other').querySelectorAll('.member')];
+  const has = (el, f) => f === 'all' || el.dataset[f] === 'true';
+  let selected = 'all';
+  function filter() {
+    const word = $('peopleSearch').value.trim().toLowerCase();
+    for (const el of members) el.hidden = !has(el, selected) || !el.dataset.key.toLowerCase().includes(word);
+    for (const b of controls) b.setAttribute('aria-pressed', String(selected === b.dataset.people));
+    $('peopleEmpty').hidden = members.some((el) => !el.hidden);
+  }
+  $('peopleSearch').oninput = filter;
+  for (const b of controls) {
+    b.querySelector('span').textContent = members.filter((el) => has(el, b.dataset.people)).length;
+    b.onclick = () => {
+      selected = b.dataset.people;
+      filter();
+    };
+  }
 }
 function renderEDA() {
   const sessions = cli.probe?.sessions || [],
@@ -996,272 +1063,30 @@ function assign(id = '') {
   agentChanged();
 }
 const dutyLabel = (role) => (S.roles[role]?.title || role).replace(/工程师$/, '');
-const architectPresets = [
-  ['双层传感板', '做一块双层低功耗蓝牙传感板，含元器件选型、布局布线和打样。'],
-  ['多层算力卡', '8 层 i.MX8 算力卡，BGA、LPDDR4、PCIe、千兆以太网，完成布局布线和打样。'],
-  ['仅做选型', '仅选型，给 1.8 V I²C 温度传感器对比 TMP117 和 TMP116。'],
-];
-const pcbModes = { auto: '自动判断', merge: '一人兼任', split: '分别负责' };
-const independent = (roles) => roles.some((role) => ['architect', 'review'].includes(role));
-
-function teamPreview(groups, jobs) {
-  const priority = (g) =>
-    ['architect', 'layout', 'routing', 'components'].findIndex((r) => g.roles.includes(r));
-  const rank = (g) => (priority(g) < 0 ? 4 : priority(g));
-  return [...groups]
-    .sort((a, b) => rank(a) - rank(b))
-    .map((g) => {
-      const index = groups.indexOf(g);
-      const count = jobs.filter((job) => g.roles.includes(job.role)).length;
-      const existing = S.agents.find((a) => a.id === g.agent);
-      const roles = g.roles.map((role) => {
-        if (independent(g.roles)) return tag(role === 'review' ? '独立评审' : '统筹', 'muted');
-        const name = dutyLabel(role);
-        const choices = groups
-          .map((target, k) =>
-            k === index || independent(target.roles) ? '' : opt(k, '交给 ' + target.title + ' 兼任'),
-          )
-          .join('');
-        if (!choices && g.roles.length === 1) return tag(name);
-        return `<label class="arch-task" title="调整负责此职责的工程师">
-        ${esc(name)}${ic('down', 13)}
-        <select data-duty="${esc(role)}" aria-label="调整${esc(name)}的负责人">
-          ${opt('', name + ' · 当前分工', true)}
-          ${g.roles.length > 1 ? opt('solo', '拆分为独立岗位') : ''}
-          ${choices}
-        </select></label>`;
-      });
-      return `<div class="arch-group" data-member="${esc(g.agent)}">
-      <div class="arch-symbol">${ic(roleIcon(g.roles[0]), 19)}</div>
-      <div><div class="arch-line"><b>${esc(g.title)}</b>
-        ${existing ? tag('在岗 · ' + existing.name, 'info') : ''}
-        ${g.roles.length > 1 ? tag('兼任 ' + g.roles.length + ' 项', 'pass') : ''}
-        <small>${count} 单</small></div>
-        <p>${esc(g.reason)}</p>
-      </div><div class="arch-duties">${roles.join('')}</div>
-    </div>`;
-    })
-    .join('');
-}
-
-function jobPreview(jobs) {
-  return jobs
-    .map((job, i) => {
-      const deps = job.after.map((j) => String(j + 1)).join('、');
-      return `<div class="arch-group arch-job">
-      <div class="arch-symbol mono">${String(i + 1).padStart(2, '0')}</div>
-      <div><b>${esc(job.title)}</b>
-        <p>${esc(dutyLabel(job.role))} · ${esc(agentName(job.agent))}${job.source ? ' · ' + esc(job.source) : ''}</p>
-        ${job.waiting ? `<small class="amber">${esc(job.waiting)}</small>` : ''}
-        ${deps ? `<p>前置序号　${deps}</p>` : ''}
-      </div>${tag(job.action === 'consult' ? '专业研判' : solverName(job.action), job.action === 'consult' ? 'review' : 'info')}
-    </div>`;
-    })
-    .join('');
-}
-
 function architectDialog() {
-  const last = S.rd_plan;
-  const inputs = Object.keys(S.inputs).filter((id) => !id.startsWith('rd-spec-'));
-  dialog(
-    '总架构师 · 研发分工',
-    `<div class="arch-main">
-      <div class="arch-setup">
-        <div class="between"><b>项目需求</b>${tag(S.name)}</div>
-        <textarea id="archText" aria-label="项目需求" rows="4" maxlength="8000"
-          placeholder="写下板卡用途、层数、尺寸和接口。已导入输入时可留空。">${esc(last?.text || '')}</textarea>
-        <div class="arch-presets"><small>试用</small>
-          ${architectPresets.map(([label], i) => `<button type="button" data-example="${i}">${label}</button>`).join('')}
-        </div>
-        <div class="arch-option"><b>PCB 布局与布线</b></div>
-        <div id="archModes" role="group" aria-label="PCB 布局与布线">
-          ${Object.entries(pcbModes)
-            .map(([k, v]) => `<button type="button" data-pcb="${k}">${v}</button>`)
-            .join('')}
-        </div>
-        <button type="button" class="outline" id="archPreview">${ic('architect')}预览推荐分工</button>
-        <div id="archRationale"></div>
-        <details class="arch-sources"><summary>已有设计输入 · ${inputs.length}</summary>
-          <div class="arch-duties">${inputs.map((id) => tag(id)).join('')}</div>
-          <p>选型可在「设计输入」导入 selection 数据。格式见 example/selection.json。</p>
-        </details>
-      </div>
-      <div class="arch-result" id="archResult"></div>
-    </div>`,
-    null,
-    '',
-    true,
-  );
-  modal.classList.add('architect');
-  const form = $('dialogForm');
-  const body = form.querySelector('.dialogbody');
-  const output = $('archResult');
-  const reasons = $('archRationale');
-  const text = $('archText');
-  const submitError = $('dialogError');
-  const preview = $('archPreview');
-  form.insertAdjacentHTML(
-    'beforeend',
-    `<div class="dialogfoot">
-    <span id="archStatus" role="status"></span>${btn('close', '', '取消', '', 'outline')}
-    <button class="primary" type="button" id="archApply" disabled>应用方案并派工 ${ic('arrow')}</button>
-    </div>`,
-  );
-  const apply = $('archApply');
-  const status = $('archStatus');
-  const modes = [...form.querySelectorAll('[data-pcb]')];
-  let pcb = last?.mode || 'auto',
-    version = 0,
-    pane = 'team',
-    plan;
-  function modeButtons() {
-    for (const el of modes) el.setAttribute('aria-pressed', String(el.dataset.pcb === pcb));
-  }
-  function reset() {
-    version++;
-    plan = null;
-    apply.disabled = true;
-    preview.disabled = false;
-    reasons.replaceChildren();
-    submitError.textContent = '';
-    status.textContent = '预览不会修改项目，也不会调用模型。';
-    output.innerHTML = `<div class="arch-empty">
-      ${ic('architect', 34)}<h3>按需求组建研发团队</h3>
-      <p>预览可以看到工程师分工、工单依赖与待补资料。<br>可把多项职责交给一人，也可单独拆分。</p>
-      <p>总架构师与独立评审分别负责。</p></div>`;
-  }
-  function showPlan(scroll = 0) {
-    const { groups, jobs, gaps, focus, complexity } = plan;
-    const n = groups.reduce((k, g) => k + g.roles.length, 0);
-    const tabs = [
-      ['team', '分工', groups.length],
-      ['jobs', '工单', jobs.length],
-      ['gaps', '待补', gaps.length],
-    ];
-    output.innerHTML = `<div class="arch-nav">${tabs
-      .map(
-        ([id, name, count]) =>
-          `<button type="button" data-pane="${id}" aria-pressed="${pane === id}">${name} <span>${count}</span></button>`,
-      )
-      .join('')}
-      <small>${groups.length} 人 · ${n} 项职责</small></div>
-      <p class="arch-guide">${
-        pane === 'team'
-          ? '点击职责标签调整兼任或拆分。切换布局布线模式会重置手动安排。'
-          : pane === 'jobs'
-            ? '序号仅用于本次预览。专业研判需由宿主领取或另行授权。'
-            : '补充输入后，请重新预览，确认受影响的工单。'
-      }</p>
-      <div class="arch-list" tabindex="0">${
-        pane === 'team'
-          ? teamPreview(groups, jobs)
-          : pane === 'jobs'
-            ? jobPreview(jobs)
-            : gaps.map((gap) => `<div class="arch-gap">${ic('issue')}${esc(gap)}</div>`).join('') ||
-              msg('本次分工没有额外提示，仍需按工单核验设计与测试结果。')
-      }</div>`;
-    output.querySelector('.arch-list').scrollTop = scroll;
-    const layout = groups.find((g) => g.roles.includes('layout'));
-    const routing = groups.find((g) => g.roles.includes('routing'));
-    const pair = layout && routing;
-    reasons.innerHTML = `<div class="arch-line">${tag(focus, 'pass')}${tag(complexity, 'info')}${tag(pair ? (layout === routing ? '布局布线兼任' : '布局布线分岗') : '未安排双岗')}</div>
-      <ul>${plan.reasons.map((reason) => `<li>${esc(reason)}</li>`).join('')}</ul>`;
-    status.textContent = plan.applied
-      ? '当前方案已应用。'
-      : last
-        ? '应用后会重排原方案的待办，保留历史交付和已有成员。'
-        : '仅创建分工和工单，不启动模型或修改电路。';
-    apply.disabled = Boolean(plan.applied) || !jobs.length;
-  }
-  async function requestPlan(groups, keepPosition = false) {
-    const before = keepPosition ? output.querySelector('.arch-list')?.scrollTop : 0;
-    const token = ++version;
-    const request = { text: text.value.trim(), mode: pcb, groups };
-    apply.disabled = true;
-    preview.disabled = true;
-    submitError.textContent = '';
-    status.textContent = '正在核对项目输入与职责分配…';
-    try {
-      const answer = await api('architect', request, true);
-      if (version !== token || !modal.open || !form.isConnected) return;
-      plan = answer;
-      pane = 'team';
-      showPlan(before);
-      if (!keepPosition && matchMedia('(max-width:760px)').matches)
-        body.scrollTop = output.offsetTop - body.offsetTop;
-    } catch (e) {
-      if (version !== token) return;
-      reset();
-      submitError.textContent = e.message;
-    } finally {
-      if (version === token) preview.disabled = false;
-    }
-  }
-  modeButtons();
-  reset();
-  text.oninput = reset;
-  preview.onclick = () => requestPlan();
-  for (const el of modes)
-    el.onclick = () => {
-      pcb = el.dataset.pcb;
-      modeButtons();
-      if (text.value.trim() || inputs.length) requestPlan();
-    };
-  for (const el of form.querySelectorAll('[data-example]'))
-    el.onclick = () => {
-      text.value = architectPresets[Number(el.dataset.example)][1];
-      requestPlan();
-    };
-  output.onclick = (e) => {
-    const selected = e.target.closest('[data-pane]');
-    if (!selected || !plan || preview.disabled) return;
-    pane = selected.dataset.pane;
-    showPlan();
-  };
-  output.onchange = (e) => {
-    const select = e.target;
-    const role = select.dataset.duty;
-    if (!role || !select.value || !plan || preview.disabled) return;
-    const groups = plan.groups.map((group) => group.roles.filter((r) => r !== role));
-    if (select.value === 'solo') groups.push([role]);
-    else groups[Number(select.value)].push(role);
-    requestPlan(
-      groups.filter((group) => group.length),
-      true,
-    );
-  };
-  apply.onclick = async () => {
-    if (!plan || apply.disabled || preview.disabled || loading) return;
-    const target = project;
-    const { groups, fingerprint } = plan;
-    apply.disabled = true;
-    body.inert = true;
-    status.textContent = '正在应用方案…';
-    try {
-      const result = await api('staff', {
-        text: text.value.trim(),
-        mode: pcb,
-        groups: groups.map((g) => g.roles),
-        fingerprint,
-      });
-      if (target !== project) return;
-      if (form.isConnected && modal.open) modal.close();
+  const target = project;
+  openPlanner({
+    S,
+    modal,
+    dialog,
+    ic,
+    esc,
+    btn,
+    opt,
+    api,
+    dutyLabel,
+    failure,
+    active: () => target === project,
+    busy: () => loading > 0,
+    async applied(result) {
       agentFilter = '';
       mode = 'work';
       tab = 'tasks';
       showFlow = true;
       await refresh();
       notify('已应用分工 · 新建 ' + result.created.length + ' 张工单 · 复用 ' + result.reused.length + ' 张');
-    } catch (e) {
-      if (!form.isConnected || !modal.open) return failure(e);
-      reset();
-      submitError.textContent = e.message;
-    } finally {
-      body.inert = false;
-    }
-  };
-  if (last) requestPlan(last.groups.map((group) => group.roles));
-  else if (inputs.length) requestPlan();
+    },
+  });
 }
 
 function wish() {
@@ -1298,7 +1123,7 @@ function profile(id) {
     r = S.roles[a.role];
   dialog(
     a.name,
-    `<p>${esc(r.mission)}</p><b>验收要求</b>${msg(r.check)}<div class="skillset">${r.skills.map((t) => tag(t)).join('')}</div>` +
+    `<div class="ap-profile">${portrait(a.role, r.duties)}<p>${esc(r.mission)}</p></div><b>验收要求</b>${msg(r.check)}<div class="skillset">${r.skills.map((t) => tag(t)).join('')}</div>` +
       roleSolvers(r) +
       info('研判模型', modelName(binding(id))) +
       title('工作记忆') +
@@ -1426,6 +1251,46 @@ function resultDetails(action, data) {
   }
   return (overview ? title('结果概览') + overview : '') + title('交付明细') + viewJson(data);
 }
+function issueDetail(t, data) {
+  if (!currentJob(t) || !stateClass(t)) return '';
+  let lines = [];
+  if (t.state === 'failed') lines = ['这次运行没有完成。核对上方报错和输入后，可以重试。'];
+  else if (data) {
+    if (data.summary?.ratline_count)
+      lines.push('归档时有 ' + data.summary.ratline_count + ' 根飞线。请在原生 PCB 复查未连网络和 DRC。');
+    if (Array.isArray(data.exceeded) && data.exceeded.length)
+      lines.push('超出装配公差的器件 · ' + data.exceeded.join('、'));
+    if (Array.isArray(data.failed) && data.failed.length) lines.push('超限指标 · ' + data.failed.join('、'));
+    if (Array.isArray(data.checks))
+      for (const c of data.checks) {
+        if (c?.passed === false && c.metric === 'effective_capacitance_min_uf')
+          lines.push('最坏工况下有效电容 ' + c.worst + ' µF，低于要求的 ' + c.limit + ' µF。');
+      }
+    if (Array.isArray(data.groups))
+      for (const g of data.groups)
+        if (g?.over_via_budget)
+          lines.push(
+            g.name + ' 预计使用 ' + g.evaluated_vias + ' 个过孔，超过预算 ' + g.via_budget + ' 个。',
+          );
+    if (Array.isArray(data.errors))
+      lines.push(
+        ...data.errors.map((error) =>
+          String(error).replace(/^(.+?): expected (.+), got (.+)$/, '$1 应接 $2，实际接到 $3。'),
+        ),
+      );
+    if (Array.isArray(data.blockers)) lines.push(...data.blockers);
+  }
+  const upstream =
+    t.action === 'audit' && Array.isArray(data?.blocked) ? data.blocked.filter(Number.isInteger) : [];
+  if (upstream.length) lines.push('上游 ' + upstream.length + ' 张工单未通过。先处理对应工单，再重新评审。');
+  if (!lines.length) lines.push('检查结果未达到要求，具体指标见下方报告。');
+  return `<div class="ew-issue-detail"><strong>${ic('issue')}${t.state === 'failed' ? '运行失败' : '暂时无法验收'}</strong>
+   ${lines
+     .slice(0, 4)
+     .map((line) => `<p>${esc(line)}</p>`)
+     .join('')}
+   ${upstream.map((i) => btn('task', 'arrow', '#' + i, i, 'strip')).join('')}</div>`;
+}
 async function taskDetails(id, attempt) {
   const r = await api('show', { task: Number(id), attempt });
   report = r;
@@ -1463,6 +1328,7 @@ async function taskDetails(id, attempt) {
     `<div class="between">${status(t)}<span>${esc(agentName(t.agent))} · ${esc(t.action)}</span>
     ${version ? `<select id="attempt">${version}</select>` : ''}</div>
       <h3>${esc(!currentJob(t) ? taskHint(t) : t.summary || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
+    ${!past ? issueDetail(t, result?.data) : ''}
     ${t.source ? info('输入', t.source) : ''}${deps ? `<div class="deps">前置交付 ${deps}</div>` : ''}
     ${t.feedback ? msg('修改意见 · ' + t.feedback) : ''}
     ${e ? info('校验摘要', e.sha256) + msg(e.check) : ''}
@@ -1625,7 +1491,7 @@ async function operate(op, v) {
           ' / ' +
           currentJobs().length +
           (waiting ? ' · ' + waiting + ' 张研判工单待处理' : '') +
-          (issues().length ? ' · ' + issues().length + ' 项阻断' : ''),
+          (issues().length ? ' · ' + issues().length + ' 张异常工单' : ''),
       );
       break;
     }
@@ -1924,7 +1790,7 @@ async function operate(op, v) {
       dialog(
         '工作台帮助',
         `<p>先输入需求，或导入结构、蓝图和预算数据。通过「新建工程师」增减岗位，派工时可指定前置工单。点击工单查看报告、历史与退回操作。</p>
-      <p>运行按钮只执行本地工程工具。模型研判可由桌面宿主通过 MCP 领取，也可在「工程团队」绑定模型后逐单调用。执行完仍可能存在阻断。</p>
+      <p>运行按钮只执行本地工程工具。模型研判可由桌面宿主通过 MCP 领取，也可在「工程团队」绑定模型后逐单调用。运行失败表示没有完成检查。检查未通过表示已有结果，需先处理具体问题，相关工单才能验收。</p>
       ${btn('models', 'link', '模型接入与配置教程', '', 'outline')}
       ${info('搜索位号 / 网络', 'F')}${info('缩放', '滚轮 · + / −')}${info('平移画布', '拖动')}${info('复位视角', '双击或 0')}${info('关闭对话框', 'Esc')}
       ${msg('本地单人使用。请勿转发工作台链接。示例中的独立回归数据不可当作实测结果。')}`,
@@ -1972,6 +1838,24 @@ split.onkeydown = (e) => {
     setBottom($('console').clientHeight + (e.key === 'ArrowUp' ? 25 : -25));
 };
 document.querySelectorAll('[data-ico]').forEach((el) => (el.innerHTML = ic(el.dataset.ico, 18)));
+function theme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const el = $('colorMode');
+  el.title = dark ? '切换到浅色' : '切换到深色';
+  el.setAttribute('aria-label', el.title);
+  el.innerHTML = ic(dark ? 'sun' : 'moon', 18);
+}
+$('colorMode').onclick = () => {
+  theme(document.documentElement.dataset.theme !== 'dark');
+  try {
+    localStorage.setItem('ew.theme', document.documentElement.dataset.theme);
+  } catch {}
+};
+try {
+  theme(localStorage.getItem('ew.theme') === 'dark');
+} catch {
+  theme(false);
+}
 async function init() {
   try {
     await refresh();
@@ -1981,6 +1865,8 @@ async function init() {
       await refresh();
     } else throw e;
   }
+  if (startupView === 'team') await operate('mode', 'team');
+  else if (startupView === 'architect' || startupView === 'collab') await operate(startupView);
   setInterval(async () => {
     if (loading || polling || modal.open || document.hidden) return;
     polling = true;
