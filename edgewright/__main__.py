@@ -211,7 +211,7 @@ def parser():
     p.add_argument("--open", action="store_true")
     p.add_argument(
         "--view",
-        choices=("work", "architect", "team", "collab", "models"),
+        choices=("work", "architect", "team", "collab", "models", "knowledge"),
         default="work",
         help="启动时打开指定工作区",
     )

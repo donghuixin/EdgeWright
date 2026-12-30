@@ -26,6 +26,7 @@ from eda_inputs import literal as parse_rule_literal  # noqa: E402
 from eda_mcp import normalize as normalize_eda_payload  # noqa: E402
 from eda_sync import atomic_save as save_sync_state, summary as render_sync_summary, sync as run_eda_sync  # noqa: E402
 from routing_review import capacity as corridor_capacity, summarize as summarize_routing_board  # noqa: E402
+from edgewright.native_handoff import managed_workspace, native_write_guard, note_schematic_change  # noqa: E402
 from edgewright_mcp import AVAILABLE_MODULES, UI_HTML  # noqa: E402
 from edgewright_mcp.align3d import align_coordinate_pairs  # noqa: E402
 from edgewright_mcp.blueprint import check_blueprint  # noqa: E402
@@ -255,6 +256,7 @@ async def ew_lceda_snapshot(
 ) -> CallToolResult:
     backend = make_backend(executable)
     snap = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
+    note_schematic_change(managed_workspace(workdir), snap)
     data = _studio_payload(workdir, view="overview")
     text = (
         f"已采集嘉立创快照 [{snap['type']}] {snap['project']}/{snap['document']}\n"
@@ -279,7 +281,9 @@ async def ew_lceda_apply_pcb(
     executable: str | None = None,
 ) -> CallToolResult:
     backend = make_backend(executable)
-    result = await operate(backend, workdir, "pcb", session_id, patch=patch, expected=expected_hash)
+    guard = native_write_guard(managed_workspace(workdir), "pcb", patch, expected_hash)
+    result = await operate(backend, workdir, "pcb", session_id, patch=patch,
+                           expected=expected_hash, before_write=guard)
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
     text = (
         f"PCB 事务已提交 (台账 #{result['ledger_seq']})\n"
@@ -303,6 +307,7 @@ async def ew_lceda_undo(
     backend = make_backend(executable)
     if not session_id:
         raise ValueError("必须指定会话")
+    guard = native_write_guard(managed_workspace(workdir), "schematic", patch, expected_hash)
     with exclusive("session:" + str(session_id)), exclusive("project:" + str(Path(workdir).resolve())):
         result = await undo_last_pcb_transaction(backend, workdir, session_id=session_id)
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
@@ -453,7 +458,7 @@ async def ew_lceda_apply_schematic(
     with exclusive("session:" + str(session_id)), exclusive("project:" + str(Path(workdir).resolve())):
         result = await apply_schematic_transaction(
             backend, workdir, patch, expected_pin_map=expected_pin_map, expected_hash=expected_hash,
-            session_id=session_id,
+            session_id=session_id, before_write=guard,
         )
     data = _studio_payload(workdir, view="transaction", extra={"transaction_result": result})
     text = f"原理图事务已提交，连通性对比详见报告 (台账 #{result['ledger_seq']})。"

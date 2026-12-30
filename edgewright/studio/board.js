@@ -204,7 +204,11 @@ export class Board {
       const img = new Image();
       img.onload = () => {
         data.image = img;
-        this.refresh();
+        if (this.data === data) this.refresh();
+      };
+      img.onerror = () => {
+        data.previewFailed = true;
+        if (this.data === data) this.refresh();
       };
       img.src = 'data:image/png;base64,' + data.preview.png;
     }
@@ -215,6 +219,17 @@ export class Board {
     this.dy = 0;
     this.zoom = 1;
     this.refresh();
+  }
+  pagePreviewSource() {
+    if (this.data?.mode !== 'page') return '';
+    if (!this.data.preview) return 'geometry';
+    if (!this.opts.lines || !this.opts.refs || !this.layers.has(1)) return 'filtered';
+    if (this.data.image) return 'native';
+    return this.data.previewFailed ? 'unavailable' : 'loading';
+  }
+  inspectPixels() {
+    if (this.pagePreviewSource() !== 'native' || !this.scale) return;
+    this.enlarge(this.data.image.naturalWidth / this.data.width / this.scale);
   }
   enlarge(f, x = this.w / 2, y = this.h / 2) {
     const z = Math.max(0.35, Math.min(45, this.zoom * f));
@@ -416,7 +431,7 @@ export class Board {
       }
     } else {
       if (!page) rect(x, y, a, c, 6, '#122a2e88');
-      if (page && b.image && this.opts.lines && this.opts.refs && this.layers.has(1)) {
+      if (this.pagePreviewSource() === 'native') {
         rect(x, y, a, c, 2, '#f9f9f6');
         g.drawImage(b.image, x, y, a, c);
         for (const p of b.parts) {

@@ -2,8 +2,9 @@
 
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from edgewright.architect import preview, staff
+from edgewright.architect import _jobs, preview, staff
 from edgewright.catalog import ROLES
 from edgewright.collab import dispatch
 from edgewright.company import Company
@@ -43,6 +44,46 @@ class ArchitectTests(unittest.TestCase):
         layout = next(t for t in status["tasks"] if t["duty"] == "layout")
         routing = next(t for t in status["tasks"] if t["duty"] == "routing")
         self.assertIn(layout["id"], routing["deps"])
+
+    def test_native_multilayer_layout_plans_review_instead_of_automatic_placement(self):
+        pcb = {"key": "eda-board", "type": "pcb", "title": "本机多层板"}
+        self.c.put(pcb["key"], pcb)
+        self.c.put("eda-index", {"documents": [pcb]})
+        self.c.put("bus", samples()["bus"])
+        self.apply_plan("做 8 层传感板")
+        actions = {t["action"]: t["source"] for t in self.c.status()["tasks"]}
+        self.assertEqual(actions["placement_review"], "eda-board")
+        self.assertNotIn("pcb_review", actions)
+        self.assertNotIn("place", actions)
+        self.assertNotIn("route", actions)
+
+    def test_route_dependency_changes_replace_issued_plan(self):
+        data = samples()
+        self.c.put("board", data["board"])
+        self.c.put("bus", data["bus"])
+        self.c.put("eda-a", {"type": "page"})
+        self.c.put("eda-index", {"documents": [{"type": "page", "key": "eda-a"}]})
+        text = "做 2 层传感板"
+
+        def previously_issued(*args):
+            jobs, gaps = _jobs(*args)
+            route = next(job for job in jobs if job["action"] == "route")
+            route["after"] = [
+                i for i in route["after"] if jobs[i]["action"] != "page_review"
+            ]
+            return jobs, gaps
+
+        with patch("edgewright.architect._jobs", side_effect=previously_issued):
+            first = self.apply_plan(text)
+        self.assertFalse(preview(self.c, text)["applied"])
+        new = self.apply_plan(text)
+        self.assertNotEqual(first["plan"], new["plan"])
+        tasks = {task["id"]: task for task in self.c.status()["tasks"]}
+        route = next(task for task in tasks.values() if task["active"] and task["action"] == "route")
+        self.assertEqual(
+            {tasks[i]["action"] for i in route["deps"]},
+            {"charter", "blueprint", "page_review", "place", "fit", "corridor"},
+        )
 
     def test_manual_grouping_preserves_each_duty_and_tool(self):
         text = "做个 BLE PPG 采集器"

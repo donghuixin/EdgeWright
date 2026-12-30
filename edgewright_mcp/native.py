@@ -167,7 +167,8 @@ def exclusive(name):
         yield
 
 
-async def operate(cli, workdir, action, session, *, expected="", patch=None, document="", project=""):
+async def operate(cli, workdir, action, session, *, expected="", patch=None, document="", project="",
+                  before_write=None):
     from .config import load_config
 
     if not session:
@@ -189,7 +190,9 @@ async def operate(cli, workdir, action, session, *, expected="", patch=None, doc
             if not isinstance(patch, dict) or not any(patch.values()):
                 raise ValueError("补丁为空")
             function = apply_pcb_transaction if action == "pcb" else apply_schematic_transaction
-            return await function(cli, workdir, patch, expected_hash=expected, session_id=session)
+            return await function(
+                cli, workdir, patch, expected_hash=expected, session_id=session, before_write=before_write
+            )
         if action not in ("save", "undo"):
             raise ValueError("未知的 EDA 操作")
         if load_config(workdir)["review_only"]:

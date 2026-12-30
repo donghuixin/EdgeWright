@@ -402,6 +402,12 @@
   color: white;
   border-radius: 12px;
 }
+#ew-hub .ch-avatar.ch-all {
+  background: #d7f1eb;
+  color: #0d675c;
+  border-radius: 12px;
+}
+#ew-hub .ch-avatar.ch-all > svg,
 #ew-hub .ch-avatar.ch-group > svg {
   width: 58%;
   height: 58%;
@@ -479,6 +485,37 @@
   background: var(--tint);
   border-radius: 6px;
 }
+#ew-hub .ch-origin {
+  padding: 3px 7px;
+  min-height: 22px;
+  font-size: 12px;
+  color: #08655c;
+  background: #e4f5f1;
+  border: 0;
+  border-radius: 6px;
+  flex-direction: row-reverse;
+  gap: 3px;
+}
+#ew-hub .ch-origin > svg {
+  width: 13px;
+  height: 13px;
+}
+#ew-hub .ch-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--soft);
+  border-top: 1px solid var(--line);
+  padding: 9px 20px;
+}
+#ew-hub .ch-summary button {
+  flex: none;
+}
+#ew-hub .ch-aggregate .ch-message > div {
+  max-width: calc(100% - 45px);
+}
 #ew-hub .ch-message p {
   padding: 11px 15px;
   background: #f1f4f9;
@@ -533,8 +570,15 @@
   border-color: #91a1fd;
   box-shadow: 0 0 0 3px #526af310;
 }
+#ew-hub .ch-compose .ch-destination {
+  display: block;
+  padding: 9px 15px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #ew-hub .ch-compose textarea {
-  padding: 13px 15px 4px;
+  padding: 6px 15px 4px;
   min-height: 62px;
   height: 68px;
   resize: none;
@@ -922,6 +966,9 @@
   }
   #ew-hub .ch-compose {
     margin-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  #ew-hub .ch-summary {
+    padding: 6px 12px max(6px, env(safe-area-inset-bottom));
   }
   #ew-hub .ch-compose .ch-row {
     justify-content: space-between;

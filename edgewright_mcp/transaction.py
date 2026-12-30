@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 from pathlib import Path
 import sys
@@ -96,6 +97,7 @@ async def apply_pcb_transaction(
     *,
     expected_hash: str | None = None,
     session_id: str | None = None,
+    before_write: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     cfg = load_config(workdir)
     if cfg["review_only"]:
@@ -170,6 +172,8 @@ async def apply_pcb_transaction(
         "rebuildCopper": bool(patch.get("rebuild_copper", False)),
     }
 
+    if before_write is not None:
+        before_write(before)
     exec_res = await backend.run_script("pcb_apply.js", invoke_args, session_id=session_id)
     readback = exec_res.get("readback_parts", {})
     drifts: list[str] = []
@@ -304,6 +308,7 @@ async def apply_schematic_transaction(
     expected_pin_map: dict[str, str] | None = None,
     expected_hash: str | None = None,
     session_id: str | None = None,
+    before_write: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Apply schematic annotations, wires, and net flags, then verify pin-partition equivalence on readback."""
     cfg = load_config(workdir)
@@ -340,6 +345,8 @@ async def apply_schematic_transaction(
         "netFlags": patch.get("net_flags") or [],
         "pinNetUpdates": patch.get("pin_net_updates") or {},
     }
+    if before_write is not None:
+        before_write(before)
     exec_res = await backend.run_script("schematic_apply.js", invoke_args, session_id=session_id)
     after = await capture_snapshot(backend, workdir, session_id=session_id, persist=True)
     post_hash = after["snapshot_hash"]

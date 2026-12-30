@@ -4,6 +4,10 @@
 
 建议先读[总架构师分工教程](architect.md)，再看[各岗位的输入与交付](engineering-roles.md)。只想挑器件时，可以先跑[元器件选型示例](selection.md)。完整项目还可配置[协作、改派、定时运行](collaboration.md)、[模型额度](usage.md)、[远程节点和移动审批](remote.md)。[系统架构](plan.md)和[版本升级](release.md)供维护者使用。
 
+装有工程资料库的工作台会显示「工程知识库」。可在成员卡片查看岗位知识，或从工单详情查看领取时的依据。参见[本地检索、资料分配与版本追溯](knowledge.md)。
+
+布线前先核对同版原理图和布局。遇到归档、签收或会签阻断，打开工序图中的布线工单查看前置证据。 [双板研发复盘与工序规则](delivery-workflow.md)
+
 ## 三分钟上手
 
 从仓库根目录运行，需要 Python 3.11+。Windows 也可双击 `EdgeWright.cmd`。启动后使用终端显示的本机链接，按 Ctrl+C 停止。请勿分享带有访问凭据的链接。默认不会启动模型、写入 EDA 或联网采购。
@@ -137,7 +141,7 @@ python -m edgewright serve --open -w ./real-board
 
 从 [桌面 MCP 接入](desktop.md) 或 [按成员配置模型 API](models.md) 选择一种起点。`new layout --profile lab` 给新成员选择已注册的 `lab` 配置。`bind layout host` 让已有成员回到宿主模式。使用和项目相同的 `-w` 路径。
 
-- **本地工具**由 22 岗共享，包括求解器、规则检查与生成器。查看 [29 项工具的方法、输出和适用范围](../../edgewright/solver_catalog.py)。工作台的普通运行按钮只执行本地工单。
+- **本地工具**由 22 岗共享，包括求解器、规则检查与生成器。查看 [30 项工具的方法、输出和适用范围](../../edgewright/solver_catalog.py)。工作台的普通运行按钮只执行本地工单。
 - **按绑定调用模型**可用 `run --model bound --max-turns 1`。工作台用 `serve --enable-models --open` 启动，然后打开具体研判单，确认单次调用。返回值仍需复核。
 
 - **宿主领取**。MCP 通过 `ew_company` 执行 status、architect、staff、new、wish、propose、schedule、put、assign、run、show 等。`ew_company_claim` 只领取绑定 `host` 的就绪研判工单。`ew_company_heartbeat` 续期。`ew_company_complete` 提交文字建议。不要写入日志或分享 token。命令行也可 `claim --json`，通过 `EW_TOKEN` 和 `complete RUN_ID answer.txt` 回传。过期、重放和错误凭据被拒绝。

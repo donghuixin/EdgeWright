@@ -14,6 +14,68 @@ from edgewright.planning import demo
 from edgewright.web import make_server
 
 
+def verify_flow_zoom(page):
+    viewport = page.locator("#flow")
+    canvas = viewport.locator(".flowCanvas")
+    zoom = page.locator("#flow-scale")
+
+    def camera():
+        return canvas.evaluate(
+            "el => { const t = new DOMMatrix(getComputedStyle(el).transform); return [t.a, t.e, t.f]; }"
+        )
+
+    def fits():
+        return viewport.evaluate("""el => {
+            const frame = el.getBoundingClientRect();
+            const graph = el.querySelector('.flowCanvas');
+            if (!graph) return false;
+            const b = graph.getBoundingClientRect();
+            return b.left >= frame.left - 1 && b.top >= frame.top - 1
+              && b.right <= frame.right + 1 && b.bottom <= frame.bottom + 1;
+        }""")
+
+    page.get_by_role("button", name="查看全图 · 0").click()
+    assert fits()
+    page.get_by_role("button", name="恢复 100%").click()
+    assert zoom.inner_text() == "100%"
+    page.get_by_role("button", name="放大工序图").click()
+    assert zoom.inner_text() == "125%"
+    frame = viewport.bounding_box()
+    x, y = frame["width"] * .56, frame["height"] * .55
+    page.mouse.move(frame["x"] + x, frame["y"] + y)
+    old = camera()
+    page.mouse.wheel(0, -100)
+    page.wait_for_function("document.querySelector('#flow-scale').textContent !== '125%'")
+    new = camera()
+    assert new[0] > old[0]
+    for point, previous, updated in zip((x, y), old[1:], new[1:]):
+        assert abs((point - previous) / old[0] - (point - updated) / new[0]) < .1
+
+    page.mouse.down()
+    page.mouse.move(frame["x"] + x - 70, frame["y"] + y - 44, steps=5)
+    page.mouse.up()
+    assert camera()[1:] != new[1:]
+    assert not viewport.evaluate("el => el.classList.contains('dragging')")
+    assert not page.locator("#modal").evaluate("el => el.open")
+    manual = camera()
+    page.locator('#tabs [data-op="flow"]').click()
+    assert camera() == manual
+
+    page.get_by_role("button", name="查看全图 · 0").click()
+    first = viewport.locator(".node").first
+    first.hover()
+    assert viewport.locator("path.connected:visible").count()
+    first.click()
+    page.locator("#modal").wait_for(state="visible")
+    page.locator('#modal [data-op="close"]').first.click()
+    width, height = page.viewport_size.values()
+    page.set_viewport_size({"width": 1000, "height": height - 80})
+    viewport.focus()
+    viewport.press("0")
+    assert fits()
+    page.set_viewport_size({"width": width, "height": height})
+
+
 def verify(browser, workspace, output, inspect_only=False):
     company = Company(workspace)
     if not inspect_only:
@@ -60,6 +122,8 @@ def verify(browser, workspace, output, inspect_only=False):
             page.locator("#legend span").wait_for()
             click("flow")
             page.locator(".node").first.wait_for()
+            if not inspect_only:
+                verify_flow_zoom(page)
             capture("flow")
             click("source", prefix="#tabs ")
             click("plan", prefix="#topline ")

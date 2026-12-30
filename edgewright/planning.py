@@ -69,7 +69,7 @@ def demo(company, size):
             alignment = add("assembly", "alignment")
             mating = add("flex", "mating")
             corridor = add("routing", "corridor")
-            route = add("routing", "route", corridor)
+            add("routing", "route", sch, place, fit, corridor)
             mux = add("embedded", "pinmux")
             fw = add("firmware", "firmware", mux)
             bom = add("sourcing", "bom")
@@ -90,7 +90,6 @@ def demo(company, size):
                 alignment,
                 mating,
                 corridor,
-                route,
                 mux,
                 fw,
                 bom,

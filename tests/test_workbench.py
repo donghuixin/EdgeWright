@@ -42,6 +42,28 @@ class WorkbenchTests(unittest.TestCase):
         c.close()
         return reply.status, result
 
+    def test_activity_is_scoped_and_not_truncated(self):
+        from edgewright.company import event
+
+        name = "activity-test"
+        company = self.server.bench.resolve(name, create=True)
+        with company.db() as db:
+            for n in range(141):
+                event(db, "note", f"review {n}")
+            db.execute("INSERT INTO chat(at,author,room,kind,body) VALUES(1,'owner','team','message','private')")
+            db.execute("INSERT INTO tasks(id,title,action,deps,state) VALUES(1,'A','consult','[]','done')")
+            db.execute("INSERT INTO runs(id,task,attempt,worker,secret) VALUES('r1',1,1,'local','hidden')")
+        self.assertEqual(self.call("activity", project=name, Authorization="")[0], 403)
+        code, response = self.call("activity", project=name)
+        self.assertEqual(code, 200)
+        log = response["data"]
+        self.assertEqual(len(log["events"]), 141)
+        self.assertEqual(log["messages"][0]["body"], "private")
+        self.assertEqual(log["runs"][0]["attempt"], 1)
+        self.assertNotIn("secret", log["runs"][0])
+        self.assertNotIn("private", json.dumps(self.call("activity")[1]))
+        self.assertTrue(self.call("status", project=name)[1]["data"]["activity_enabled"])
+
     def test_origin_and_capabilities(self):
         self.assertEqual(self.call("status", Authorization="")[0], 403)
         self.assertEqual(self.call("status", Origin="https://example.org")[0], 403)
@@ -56,6 +78,10 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(r.status, 404 if ".." in path else 200)
             self.assertNotIn(self.server.bench.token.encode(), r.read())
         c.close()
+
+    def test_second_workbench_cannot_bind_same_port(self):
+        with self.assertRaises(OSError):
+            make_server(self.server.bench.main, self.port)
 
     def test_projects(self):
         self.assertEqual(self.call("create", {"id": "../x"})[0], 400)

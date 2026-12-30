@@ -67,7 +67,7 @@ PROMPTS = {
     "assembly": "核对装配基准、干涉和可达性",
     "schematic": "按功能页核对原理图、跨页网络及全器件清单",
     "layout": "规划锁定器件、正反面全器件落位和布线通道",
-    "routing": "接收布局基线，分组规划扇出、参考面、差分与等长约束",
+    "routing": "布线前研判 · 核对扇出、参考面、差分与等长约束",
     "sourcing": "核对试制物料、替代边界与可贴装性",
     "manufacturing": "核对目标板厂工艺、制板和贴装资料缺项",
     "rf": "复核天线净空、匹配参考与射频回流",
@@ -433,35 +433,50 @@ def _jobs(people, text, data, focus, level, layers):
     if bounds and "mechanical" in people_by_role:
         add("mechanical", "envelope")
     cover("mechanical", local_inputs("product"))
+    docs = [
+        d for d in data.get("eda-index", {}).get("documents", [])
+        if isinstance(d, dict) and isinstance(d.get("key"), str)
+        and d["key"] in data and d.get("type") in ("page", "pcb")
+    ]
+    schematic_checks = []
     if "schematic" in people_by_role:
         if "blueprint" in board:
-            add("schematic", "blueprint", after=local_inputs("components", "library"))
-        docs = data.get("eda-index", {}).get("documents", [])
+            schematic_checks.append(
+                add("schematic", "blueprint", after=local_inputs("components", "library"))
+            )
+        declared_pages = []
         for doc in docs:
-            if (
-                isinstance(doc, dict)
-                and doc.get("key") in data
-                and doc.get("type") in ("page", "pcb")
-            ):
-                is_page = doc["type"] == "page"
-                add(
-                    "schematic" if is_page else "layout",
-                    "page_review" if is_page else "pcb_review",
-                    doc["key"],
-                    title="快照复核 · " + str(doc.get("title", doc["key"]))[:150],
+            if doc["type"] == "page":
+                declared_pages.append(
+                    add("schematic", "page_review", doc["key"],
+                        title="原理图复核 · " + str(doc.get("title", doc["key"]))[:150])
                 )
+        schematic_checks.extend(declared_pages)
         if "page" in data:
-            add("schematic", "page_review")
+            check = add("schematic", "page_review")
+            if not declared_pages:
+                schematic_checks.append(check)
         cover(
             "schematic",
             local_inputs("components", "library", "power", "rf", "analog", "embedded"),
         )
+    placement = fit = None
+    native_placements = []
     if "layout" in people_by_role:
-        if "pcb" in data:
+        native_placements = [
+            add("layout", "placement_review", doc["key"],
+                title="布局复核 · " + str(doc.get("title", doc["key"]))[:150])
+            for doc in docs if doc["type"] == "pcb"
+        ]
+        if "pcb" in data and not native_placements:
             add("layout", "pcb_review")
         if bounds and "blueprint" in board and layers in (0, 2) and level != "复杂":
-            i = add("layout", "place", after=local_inputs("mechanical", "schematic"))
-            add("mechanical", "fit", after=[i])
+            inputs = [
+                i for i in local_inputs("mechanical", "schematic")
+                if jobs[i]["action"] in ("envelope", "blueprint")
+            ]
+            placement = add("layout", "place", after=inputs)
+            fit = add("mechanical", "fit", after=[placement])
         if "layout" not in by_role:
             deps = [i for r in ("schematic", "mechanical") for i in by_role.get(r, [])]
             advisory("layout", deps)
@@ -471,13 +486,17 @@ def _jobs(people, text, data, focus, level, layers):
             )
     if "routing" in people_by_role:
         bus = data.get("bus", {})
-        deps = by_role.get("layout", [])
-        if "corridors" in bus:
-            add("routing", "corridor", after=local_inputs("layout"))
-        if "group_route" in bus:
-            add("routing", "route", after=[*deps, *by_role.get("routing", [])])
+        physical = [placement, fit, *native_placements]
+        corridor = add("routing", "corridor", after=physical) if "corridors" in bus else None
+        if (
+            "group_route" in bus and schematic_checks and placement is not None
+            and len(native_placements) <= 1
+        ):
+            add("routing", "route", after=[*schematic_checks, *physical, corridor])
         else:
-            advisory("routing", [*deps, *by_role.get("routing", [])])
+            advisory("routing", [*by_role.get("layout", []), corridor])
+            if "group_route" in bus:
+                gaps.append("正式布线需要本板原理图复核及可核验的布局交付。")
     if "assembly" in people_by_role and "assembly" in data:
         add("assembly", "alignment")
     cover("assembly", local_inputs("mechanical", "layout"))
@@ -538,7 +557,17 @@ def _matching_jobs(db, current, proposed):
     ).fetchone()
     if row:
         previous = json.loads(row["body"])["jobs"]
-        if Counter(map(_job_key, previous)) == Counter(map(_job_key, proposed)):
+
+        def route_dependencies(jobs):
+            return {
+                _job_key(j): Counter(_job_key(jobs[i]) for i in j["after"])
+                for j in jobs if j["action"] == "route"
+            }
+
+        if (
+            Counter(map(_job_key, previous)) == Counter(map(_job_key, proposed))
+            and route_dependencies(previous) == route_dependencies(proposed)
+        ):
             return previous
     return None
 

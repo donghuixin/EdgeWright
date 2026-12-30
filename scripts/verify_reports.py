@@ -12,7 +12,8 @@ STUDIO = ROOT / "edgewright" / "studio"
 sys.path.insert(0, str(ROOT))
 
 from edgewright.company import Company
-from edgewright.planning import demo
+from edgewright.planning import demo, samples
+from modules.highspeed_hdi.group_route import generate_group_routing
 
 
 def reports():
@@ -20,7 +21,16 @@ def reports():
         company = Company(tmp)
         demo(company, "full")
         tasks = company.run()["tasks"]
-        result = {task["action"]: company.show(task["id"])["evidence"]["result"]["data"] for task in tasks}
+        route = next(task for task in tasks if task["action"] == "route")
+        assert route["state"] == "queued"
+        result = {
+            task["action"]: company.show(task["id"])["evidence"]["result"]["data"]
+            for task in tasks if task["action"] != "route"
+        }
+        # The demo exposes a corridor veto. Test rendering separately with
+        # synthetic geometry without claiming the parked work order.
+        bus = samples()["bus"]
+        result["route"] = generate_group_routing(bus["group_route"], stackup=bus["stackup"])
         assert len(result) == 24
         return result
 

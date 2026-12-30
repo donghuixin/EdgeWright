@@ -27,17 +27,22 @@ def propose(company):
         )
         return len(jobs) - 1
 
+    page_reviews, native_placements = [], []
     if "eda-index" in inputs:
         for doc in documents(company, inputs):
             page = doc["type"] == "page"
-            emit(
+            review = emit(
                 "schematic" if page else "layout",
-                "page_review" if page else "pcb_review",
+                "page_review" if page else "placement_review",
                 source=doc["key"],
-                title="快照复核 · " + doc["title"].split("/")[-1].strip(),
+                title=("原理图复核 · " if page else "布局复核 · ")
+                + doc["title"].split("/")[-1].strip(),
             )
+            (page_reviews if page else native_placements).append(review)
     else:
-        emit("schematic", "page_review")
+        review = emit("schematic", "page_review")
+        if review is not None:
+            page_reviews.append(review)
         emit("layout", "pcb_review")
     emit("product", "requirements")
     emit("architect", "budget")
@@ -54,15 +59,17 @@ def propose(company):
     sch = emit("schematic", "blueprint")
     box = emit("mechanical", "envelope")
     place = emit("layout", "place", (sch, box))
-    if place is not None:
-        emit("mechanical", "fit", (place,))
+    fit = emit("mechanical", "fit", (place,)) if place is not None else None
     emit("assembly", "alignment")
     emit("flex", "mating")
     if "bus" in inputs:
         bus = company.get("bus")
         corridor = emit("routing", "corridor") if "corridors" in bus else None
-        if "group_route" in bus:
-            emit("routing", "route", (corridor,))
+        if (
+            "group_route" in bus and place is not None
+            and (sch is not None or page_reviews) and len(native_placements) <= 1
+        ):
+            emit("routing", "route", (sch, *page_reviews, *native_placements, place, fit, corridor))
     pins = emit("embedded", "pinmux")
     if pins is not None:
         emit("firmware", "firmware", (pins,))
@@ -122,17 +129,29 @@ def schedule(company, fingerprint, selected=None):
             role, action = job["role"], job["action"]
             if action in ("audit", "testplan") and not deps:
                 raise ValueError("复核或测试需要至少一张工程工单")
-            match = next(
-                (
-                    t
-                    for t in existing.values()
-                    if t.get("active", True)
-                    and agents.get(t["agent"]) == role
-                    and (t["action"], t["source"], t["deps"])
-                    == (action, job["source"], deps)
-                ),
-                None,
-            )
+            if action in ("page_review", "placement_review"):
+                # Honor the latest review of this snapshot, including a failed
+                # or held review. A new plan must not skip that finding.
+                match = next(
+                    (
+                        t for t in reversed(existing.values())
+                        if t.get("active", True) and t["state"] != "superseded"
+                        and (t["action"], t["source"]) == (action, job["source"])
+                    ),
+                    None,
+                )
+            else:
+                match = next(
+                    (
+                        t
+                        for t in existing.values()
+                        if t.get("active", True)
+                        and agents.get(t["agent"]) == role
+                        and (t["action"], t["source"], t["deps"])
+                        == (action, job["source"], deps)
+                    ),
+                    None,
+                )
             if match:
                 assignment[i] = match["id"]
                 reused.append(match["id"])

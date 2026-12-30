@@ -3,6 +3,8 @@
 import importlib.util
 import math
 import re
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 
 from edgewright_mcp.align3d import align_coordinate_pairs
 from edgewright_mcp.blueprint import check_blueprint
@@ -19,7 +21,7 @@ from modules.power_analog.pinout_verify import cross_check_pinout, parse_pin_tab
 from modules.power_analog.spice_check import run_spice_verification
 from scripts.design_review import review
 
-from .catalog import ROOT, clean
+from .catalog import ROOT, clean, digest
 
 
 def output(data, summary, verdict="info"):
@@ -83,6 +85,202 @@ def inspect_fit(placement):
     }
 
 
+POSITION_FIELDS = ("id", "reference", "footprint", "x_mm", "y_mm", "layer", "rotation")
+
+
+def native_placement_fingerprint(snapshot):
+    """Preserve layout approval across copper-only changes."""
+    parts = [tuple(p.get(k) for k in POSITION_FIELDS) for p in snapshot["parts"]]
+    pads = snapshot["geometry"]["pads"]
+    return digest({
+        "project": snapshot["project"],
+        "document": snapshot["document"],
+        "parts": sorted(parts, key=lambda p: p[0]),
+        "pads": sorted(pads, key=lambda p: p["id"]),
+    })
+
+
+def inspect_native_placement(snapshot):
+    from edgewright_mcp.transaction import snapshot_fingerprint
+
+    project, document = snapshot.get("project"), snapshot.get("document")
+    if (
+        snapshot.get("type") != "pcb"
+        or not all(isinstance(v, str) and v for v in (project, document))
+        or snapshot.get("snapshot_hash") != snapshot_fingerprint(snapshot)
+    ):
+        raise ValueError("PCB 快照类型、身份或指纹不一致")
+
+    parts = snapshot.get("parts")
+    pads = snapshot.get("geometry", {}).get("pads")
+    if not isinstance(parts, list) or not isinstance(pads, list):
+        raise ValueError("缺少原生器件或焊盘几何")
+
+    def finite(record, fields):
+        return all(type(record.get(k)) in (int, float) and math.isfinite(record[k]) for k in fields)
+
+    def has_identity(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    refs = set()
+    part_ids = set()
+    issues = []
+    positions = []
+    if not parts or not pads:
+        issues.append("缺少可核对的器件坐标或焊盘")
+    for part in parts:
+        ref = part.get("reference")
+        part_id = part.get("id")
+        if (
+            not has_identity(ref) or ref in refs
+            or not has_identity(part_id) or part_id in part_ids
+            or not finite(part, ("x_mm", "y_mm", "rotation"))
+            or type(part.get("layer")) is not int or part["layer"] not in (1, 2)
+        ):
+            issues.append(f"器件 {ref or '未命名'} 的位号、坐标、板面或旋转不可核对")
+            continue
+        refs.add(ref)
+        part_ids.add(part_id)
+        positions.append({k: part.get(k) for k in POSITION_FIELDS})
+
+    pad_ids = set()
+    for pad in pads:
+        pad_id = pad.get("id")
+        if (
+            not has_identity(pad_id) or pad_id in pad_ids
+            or pad.get("reference") not in refs or not finite(pad, ("x_mm", "y_mm"))
+        ):
+            issues.append(f"焊盘 {pad_id or '未命名'} 的归属或坐标不可核对")
+        else:
+            pad_ids.add(pad_id)
+
+    summary = snapshot.get("summary", {})
+    if type(summary.get("pin_read_errors")) is not int or summary.get("pin_read_errors") != 0:
+        issues.append("焊盘读回不完整")
+    if type(summary.get("pad_count")) is not int or summary.get("pad_count") != len(pads):
+        issues.append("焊盘数量与快照摘要不一致")
+    data = {
+        "project": project,
+        "document": document,
+        "baseline": snapshot["snapshot_hash"],
+        "placement_fingerprint": native_placement_fingerprint(snapshot) if not issues else None,
+        "positions": positions,
+        "pad_count": len(pads),
+        "ratline_count": summary.get("ratline_count"),
+        "issues": issues,
+        "scope": "核对原生器件位号、板面、坐标和焊盘读回。飞线留到布线后检查。板框、禁布区、封装碰撞和装配仍需工程签收。",
+    }
+    return output(
+        data,
+        f"{len(positions)} 个器件和 {len(pads)} 个焊盘 · "
+        + (f"{len(issues)} 项布局问题" if issues else "待签收布局"),
+        "block" if issues else "review",
+    )
+
+
+def inspect_schematic_readability(snapshot):
+    """Advisory checks using only geometry present in the native snapshot."""
+    geometry = snapshot.get("geometry") or {}
+    parts = snapshot["parts"]
+    findings = []
+
+    def finding(rule, summary, examples):
+        if examples:
+            findings.append({
+                "rule": rule, "summary": summary,
+                "count": len(examples), "examples": examples[:12],
+            })
+
+    finding(
+        "placeholder_reference", "含问号的位号需重排，并更新注释引用。",
+        [p["reference"] for p in parts if "?" in (p.get("reference") or "")],
+    )
+    finding(
+        "large_symbol", "超过 40 脚的符号，逐图核对是否按功能分边或拆成单元。",
+        [{"reference": p["reference"], "pins": len(p["pins"])}
+         for p in parts if len(p.get("pins") or []) > 40],
+    )
+    finding(
+        "pin_without_nc", "引脚没有网名及显式 NC，核对用途并标记有意空脚。",
+        [{"reference": p["reference"], "pin": pin.get("n")}
+         for p in parts for pin in (p.get("pins") or [])
+         if pin.get("mapped") is True and pin.get("net") == "" and pin.get("nc") is False],
+    )
+
+    def is_coord(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    horizontal = []
+    vertical = []
+    diagonal = []
+    ambiguous = 0
+    for wire in geometry.get("wires", []):
+        raw = wire.get("line")
+        spans = raw if isinstance(raw, list) and raw and isinstance(raw[0], list) else [raw]
+        # Longer flat coordinate arrays can be a continuous polyline or
+        # independent endpoint pairs. Avoid manufacturing a segment.
+        if not all(
+            isinstance(span, list) and len(span) == 4 and all(map(is_coord, span))
+            for span in spans
+        ):
+            ambiguous += 1
+            continue
+        for x1, y1, x2, y2 in spans:
+            if x1 == x2 and y1 != y2:
+                vertical.append((x1, min(y1, y2), max(y1, y2)))
+            elif y1 == y2 and x1 != x2:
+                horizontal.append((y1, min(x1, x2), max(x1, x2)))
+            elif x1 != x2 or y1 != y2:
+                diagonal.append({"wire": wire.get("id"), "from": [x1, y1], "to": [x2, y2]})
+    finding("diagonal_wire", "发现斜导线，核对局部拓扑并改用正交走线。", diagonal)
+
+    # At each orthogonal intersection, accumulate left, right, down and up.
+    # This covers both unsplit crossings and a junction rendered as four stubs.
+    directions = defaultdict(int)
+    vertical.sort()
+    vertical_x = [v[0] for v in vertical]
+    for y, x0, x1 in horizontal:
+        start, end = bisect_left(vertical_x, x0), bisect_right(vertical_x, x1)
+        for i in range(start, end):
+            x, y0, y1 = vertical[i]
+            if y0 <= y <= y1:
+                directions[x, y] |= (
+                    int(x0 < x) | (int(x < x1) << 1)
+                    | (int(y0 < y) << 2) | (int(y < y1) << 3)
+                )
+    finding(
+        "four_way_crossing", "发现四向线形。查看原图核对节点和网表，同网分支优先改成错开的 T 形。",
+        [[x, y] for (x, y), arms in directions.items() if arms == 15],
+    )
+
+    text_hits = []
+    for note in geometry.get("texts", []):
+        x, y = note.get("x"), note.get("y")
+        text = note.get("text")
+        if not is_coord(x) or not is_coord(y) or not isinstance(text, str) or not text.strip():
+            continue
+        if any(y == line_y and x0 <= x <= x1 for line_y, x0, x1 in horizontal) or any(
+            x == line_x and y0 <= y <= y1 for line_x, y0, y1 in vertical
+        ):
+            text_hits.append({"text": text[:100], "at": [x, y]})
+    finding("text_anchor_on_wire", "注释锚点落在导线上，放大核对压线并移至留白区。", text_hits)
+
+    return {
+        "scope": "图面提示只使用当前图页回读的属性、锚点和可解码线段。连接点、符号轮廓和文字边框须看原图。ERC 单独核对。",
+        "metrics": {
+            "orthogonal_segments": len(horizontal) + len(vertical),
+            "ambiguous_wire_records": ambiguous,
+        },
+        "findings": findings,
+        "manual_checks": [
+            "先按功能划分图页并预留三栏。左侧放器件身份、电源流向与手册版本，中间放电路，右侧标明手册图表号和相关引脚。",
+            "按功能布置大芯片出脚，核对外围直连、同轨电容成排共地和标准电源符号。",
+            "核对跨页端口的方向、对端页和位号脚号，逐一确认有意空脚的 NC 标记。",
+            "导出同版高清图，依次检查整页阅读顺序与 100% 局部的压字、交叉、净空和假连接。",
+        ],
+    }
+
+
 def execute(packet, workdir):
     action = packet["task"]["action"]
     d = next(iter(packet["inputs"].values()), {})
@@ -99,6 +297,8 @@ def execute(packet, workdir):
 
         result = select_parts(d)
         return output(result, result["summary"], result["status"])
+    if action == "placement_review":
+        return inspect_native_placement(d)
     if action in ("pcb_review", "page_review"):
         from collections import Counter
 
@@ -164,6 +364,7 @@ def execute(packet, workdir):
             Counter(p.get("net") or "(无名)" for p in d["geometry"]["wires"])
         )
         result["pin_count"] = len(d["pin_map"])
+        result["readability"] = inspect_schematic_readability(d)
         return output(
             result,
             f"{len(refs)} 个位号 · {summary['wire_count']} 组导线 · 待 ERC 复核",

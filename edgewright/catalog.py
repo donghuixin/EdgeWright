@@ -35,6 +35,7 @@ ACTIONS = {
     "fit": ("复核板框与摆件", ""),
     "alignment": ("装配基准对准", "assembly"),
     "place": ("双层板布局提案", "board"),
+    "placement_review": ("复核嘉立创器件布局", "pcb"),
     "corridor": ("布线通道与过孔预算", "bus"),
     "route": ("线组布线提案", "bus"),
     "pinmux": ("引脚复用分配", "mcu"),

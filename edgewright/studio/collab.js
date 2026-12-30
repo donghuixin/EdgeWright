@@ -117,9 +117,17 @@
   const $ = (id) => root.querySelector('#ch-' + id);
   const val = (id) => $(id)?.value || '';
   const person = (id) => S.agents.find((a) => a.id === id);
-  const nameOf = (id) =>
-    id === 'owner' ? '项目负责人' : id === 'team' ? '研发群组' : person(id)?.name || id;
-  const active = () => S.tasks.filter((t) => t.active !== false && t.state !== 'superseded');
+  const nameOf = (id) => {
+    if (id === '') return '全部会话';
+    if (id === 'team') return '研发群组';
+    if (id === 'owner') return '项目负责人';
+    return person(id)?.name || id;
+  };
+  const isActive = (t) => t.active !== false && t.state !== 'superseded';
+  const active = () => S.tasks.filter(isActive);
+  const canReadJob = (t) => isActive(t) || t.state === 'done';
+  const jobList = () => S.tasks.filter(canReadJob);
+  const readOnlyRoom = () => !room || room === 'owner';
   const staff = (id, name, extra = '', except = '') =>
     select(
       id,
@@ -131,6 +139,7 @@
       name,
     );
   function avatar(id) {
+    if (id === '') return '<span aria-hidden="true" class="ch-avatar ch-all">' + icon('chat') + '</span>';
     const a = person(id);
     const art = a
       ? window.ewPortrait?.(a.role, S.roles?.[a.role]?.duties)
@@ -171,11 +180,19 @@
   function contacts() {
     const list = active();
     const contact = (id) => {
-      const a = person(id),
-        team = id === 'team';
+      const a = person(id);
       const pending = hub.questions.filter((q) => q.author === id).length;
       const owned = list.filter((t) => t.agent === id);
       const current = owned.filter((t) => t.state !== 'done').length;
+      const subtitle = () => {
+        if (id === '') return '群组与工程师记录';
+        if (id === 'team') return S.agents.length + ' 位工程师';
+        if (id === 'owner') return '收件记录';
+        if (a.paused) return '已暂停';
+        if (pending) return '等待答复';
+        if (current) return current + ' 项待处理';
+        return owned.length ? '已交付 ' + owned.length + ' 项' : '暂无工单';
+      };
       return (
         '<button type="button" class="ch-contact" data-ch="room" data-id="' +
         esc(id) +
@@ -186,19 +203,7 @@
         '<span><b>' +
         esc(nameOf(id)) +
         '</b><small>' +
-        esc(
-          team
-            ? S.agents.length + ' 位工程师'
-            : a.paused
-              ? '已暂停'
-              : pending
-                ? '等待答复'
-                : current
-                  ? current + ' 项待处理'
-                  : owned.length
-                    ? '已交付 ' + owned.length + ' 项'
-                    : '暂无工单',
-        ) +
+        esc(subtitle()) +
         '</small></span>' +
         (pending
           ? '<span class="ch-badge" aria-label="' + pending + ' 个待答问题">' + pending + '</span>'
@@ -211,7 +216,9 @@
       icon('search') +
       input('find', '搜索联系人', 'search') +
       '</div>' +
+      contact('') +
       contact('team') +
+      (room === 'owner' ? contact('owner') : '') +
       '<h4>工程师 <span>' +
       S.agents.length +
       '</span></h4><div class="ch-list">' +
@@ -221,6 +228,12 @@
       '>没有匹配的工程师</p></div></section>'
     );
   }
+  function originLink(m) {
+    if (m.room === 'owner') return btn('room', '负责人收件箱', 'owner', 'ch-origin', 'arrow');
+    if (!m.room || (m.room !== 'team' && !person(m.room))) return '';
+    const from = m.room === 'team' ? '研发群组' : m.room === m.author ? '个人会话' : nameOf(m.room);
+    return btn('room', from, m.room, 'ch-origin', 'arrow');
+  }
   function message(m) {
     const own = m.author === 'owner';
     const link = m.task ? btn('task', '#' + m.task, m.task, 'ch-task') : '';
@@ -229,6 +242,7 @@
       signal: '事件',
       alarm: '提醒',
       checkpoint: '进度',
+      answer: '工单答复',
       reply: '答复',
       transfer: '改派',
       question: '提问',
@@ -244,6 +258,7 @@
       '</b>' +
       (label ? '<span>' + esc(label) + '</span>' : '') +
       link +
+      (room === '' ? originLink(m) : '') +
       '<time title="' +
       esc(when(m.at)) +
       '">' +
@@ -265,22 +280,33 @@
       date = next;
       return stamp + message(m);
     });
+    const owner = room === 'owner';
     const team = room === 'team';
-    const mobile = staff('room', '切换会话', option('team', '研发群组', team));
-    const intro = team
-      ? '讨论首板方案、分享设计进展，或邀请工程师依次研判。'
-      : '把问题发给' + nameOf(room) + '，需要正式交付时选择「发送并派研判」。';
+    const reading = readOnlyRoom();
+    const mobile = staff(
+      'room',
+      '切换会话',
+      option('', '全部会话', room === '') +
+        option('team', '研发群组', team) +
+        (owner ? option('owner', '负责人收件箱', true) : ''),
+    );
+    const intro = reading
+      ? '进入研发群组或选择工程师，开始第一次讨论。'
+      : team
+        ? '讨论首板方案、分享设计进展，或邀请工程师依次研判。'
+        : '把问题发给' + nameOf(room) + '，需要正式交付时选择「发送并派研判」。';
+    const scope = reading ? '按时间汇总 · 点击工单号查看记录' : team ? '项目成员共享' : room;
     const questions = hub.questions.length;
     const title =
       '<div class="ch-thread-title">' +
       avatar(room) +
       '<div class="ch-grow"><h3>' +
-      esc(nameOf(room)) +
+      esc(owner ? '负责人收件箱' : nameOf(room)) +
       '</h3>' +
       mobile +
-      hint(team ? '项目成员共享' : room) +
+      hint(scope) +
       '</div>' +
-      (team ? '' : control('space', '导出个人工作区', 'export')) +
+      (reading || team ? '' : control('space', '导出个人工作区', 'export')) +
       btn('inbox', '待答 ' + questions, '', 'ch-inbox-btn' + (questions ? ' has-q' : ''), 'question') +
       '</div>';
     const log =
@@ -289,11 +315,22 @@
         '<div class="ch-intro">' +
           icon('chat', 32) +
           '<b>' +
-          esc(team ? '发起第一次讨论' : '开始会话') +
+          esc(reading ? '暂无会话记录' : team ? '发起第一次讨论' : '开始会话') +
           '</b>' +
           hint(intro) +
           '</div>') +
       '</div>';
+    if (reading) {
+      const footer =
+        '<div class="ch-summary"><span>最近 ' +
+        messages.length +
+        ' 条 · 进入会话后可发送消息</span>' +
+        (owner
+          ? btn('room', '返回全部会话', '', 'ch-plain', 'chat')
+          : btn('room', '进入研发群组', 'team', 'ch-plain', 'people')) +
+        '</div>';
+      return '<section class="ch-thread ch-box ch-aggregate">' + title + log + footer + '</section>';
+    }
     const invitation = team
       ? '<button type="button" data-ch="invite" aria-expanded="false" aria-controls="ch-invite" class="ch-plain">' +
         icon('people') +
@@ -309,6 +346,9 @@
       '</div>';
     const composer =
       '<div class="ch-compose">' +
+      '<small class="ch-destination">' +
+      esc(S.name + ' · 发给' + nameOf(room)) +
+      '</small>' +
       area(
         'body',
         team ? '写下问题或分享项目进展…' : '给' + nameOf(room) + '发送消息…',
@@ -344,8 +384,8 @@
         btn('reply', '答复并继续', q.id, 'primary', 'arrow') +
         '</article>',
     );
-    const related = active()
-      .filter((t) => room === 'team' || t.agent === room)
+    const related = jobList()
+      .filter((t) => readOnlyRoom() || room === 'team' || t.agent === room)
       .reverse()
       .slice(0, 4);
     return (
@@ -357,7 +397,7 @@
       control('outbox', '返回会话', 'close') +
       '</div>' +
       feed(questions, '没有等待答复的问题') +
-      heading(room === 'team' ? '最近工单' : '相关工单', 'jobs') +
+      heading(readOnlyRoom() || room === 'team' ? '最近工单' : '相关工单', 'jobs') +
       feed(
         related.map(
           (t) =>
@@ -385,7 +425,7 @@
   const chats = () => contacts() + thread() + inbox();
 
   function jobs() {
-    const list = active();
+    const list = jobList();
     if (!list.length) return box('派工', 'jobs', hint('先使用总架构师规划，或为团队创建工单。'));
     const t = list.find((t) => String(t.id) === String(job)) || list[0];
     job = t.id;
@@ -393,7 +433,11 @@
       'job',
       list
         .map((a) =>
-          option(a.id, '#' + a.id + ' ' + cut(a.title, 42) + ' · ' + nameOf(a.agent), t.id === a.id),
+          option(
+            a.id,
+            '#' + a.id + ' ' + (isActive(a) ? '' : '〔归档〕') + cut(a.title, 42) + ' · ' + nameOf(a.agent),
+            t.id === a.id,
+          ),
         )
         .join(''),
       '选择工单',
@@ -417,7 +461,9 @@
       esc(t.title) +
       '</p>' +
       hint(t.hold?.reason || t.waiting || t.summary || '');
-    if (t.state === 'done') {
+    if (!isActive(t)) {
+      body += hint('已归档。可回看协作记录、补充备注，原交付状态保持不变。');
+    } else if (t.state === 'done') {
       const ballots = hub.votes.filter((v) => v.subject === t.id && !v.stale);
       body += heading('联合评审', 'people');
       if (ballots.length)
@@ -473,12 +519,21 @@
       box(
         '协作记录',
         'chat',
+        btn('room', '与' + nameOf(t.agent) + '会话', t.agent, 'ch-plain', 'chat') +
         feed(
           hub.messages
             .filter((m) => m.task === t.id)
-            .map((m) => item(nameOf(m.author) + ' · ' + when(m.at), m.body)),
+            .map((m) => item(nameOf(m.author) + ' · ' + when(m.at), m.body, originLink(m))),
           '暂无讨论记录。',
-        ) + hint('研判执行者可用 checkpoint 保存断点。提交提问后释放执行权，答复会进入下次领取的工作包。'),
+        ) +
+        label(
+          '#' + t.id + ' 工单备注 · 同步到' + nameOf(t.agent) + '的会话',
+          area('note', '补充设计依据、问题或复核结论…', drafts.get('note:' + t.id)),
+        ) +
+        row(btn('note', '写入备注', t.id, 'primary', 'plus') + hint('仅记录，不派单或调用模型。')) +
+        (t.state === 'done'
+          ? ''
+          : hint('研判执行者可用 checkpoint 保存断点。提交提问后释放执行权，答复会进入下次领取的工作包。')),
       )
     );
   }
@@ -701,7 +756,7 @@
       '</div>';
     if ($('log')) $('log').scrollTop = $('log').scrollHeight;
   }
-  async function load() {
+  async function load(chooseRoom = false) {
     const seq = ++page;
     const args =
       tab === 2 ? { q: search } : tab === 0 ? { room } : tab === 1 && job ? { task: Number(job) } : {};
@@ -710,10 +765,25 @@
       ctx.api('hub', args, true),
       ctx.api('usage', {}, true),
     ]);
-    if (page !== seq) return;
+    if (page !== seq) return false;
+    const state = result[0];
+    if (state.project !== ctx.project) throw Error('项目已切换，请重新打开。');
+    if (tab === 1 && job && !state.tasks.some((t) => t.id === job && canReadJob(t)))
+      throw Error('该工单不存在或已换版，请回工作台选择当前工单。');
+    if (tab === 0 && !readOnlyRoom() && room !== 'team' && !state.agents.some((a) => a.id === room))
+      throw Error('当前项目中找不到这位工程师。');
+    // Preserve the team composer for new projects and explicit room selections.
+    if (chooseRoom && !result[1].messages.length) {
+      const aggregate = await ctx.api('hub', { room: '' }, true);
+      if (page !== seq) return false;
+      if (aggregate.messages.length) {
+        room = '';
+        result[1] = aggregate;
+      }
+    }
     [S, hub, use] = result;
-    if (S.project !== ctx.project) throw Error('项目已切换，请重新打开。');
     draw();
+    return true;
   }
 
   function notice(text, error = false) {
@@ -739,20 +809,22 @@
   async function go(op, id) {
     if (op === 'tab') {
       tab = Number(id);
-      if (tab === 1 && !job) job = active()[0]?.id || '';
+      if (tab === 1 && !job) job = active()[0]?.id || jobList()[0]?.id || '';
       await load();
       root.querySelector('[aria-selected="true"]').focus();
       return;
     }
     if (op === 'room') {
+      tab = 0;
       room = id;
       await load();
-      root.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
-      $('body').focus({ preventScroll: true });
+      const contact = root.querySelector('[aria-pressed="true"]');
+      contact?.scrollIntoView({ block: 'nearest' });
+      ($('body') || ($('room')?.offsetParent ? $('room') : contact))?.focus({ preventScroll: true });
       return;
     }
     if (op === 'task') {
-      if (!active().some((t) => t.id === +id)) throw Error('该工单已换版，可在工作台查看历史记录。');
+      if (!jobList().some((t) => t.id === +id)) throw Error('该工单已换版，可在工作台查看历史记录。');
       job = +id;
       tab = 1;
       await load();
@@ -774,7 +846,14 @@
       return;
     }
     const p = {};
+    if (readOnlyRoom() && ['post', 'send', 'discuss', 'space'].includes(op))
+      throw Error('请先选择研发群组或一位工程师。');
     if (['post', 'send'].includes(op)) Object.assign(p, { body: val('body'), room, send: op === 'send' });
+    if (op === 'note') {
+      const t = jobList().find((t) => t.id === job && t.id === +id);
+      if (tab !== 1 || !t || !person(t.agent)) throw Error('请重新选择要记录的工单。');
+      Object.assign(p, { body: val('note'), room: t.agent, task: t.id, send: false });
+    }
     if (op === 'space') {
       const r = await ctx.api('space', { agent: room });
       notice('导出目录 ' + r.workspace);
@@ -825,7 +904,7 @@
         throw Error('请至少设置一项额度。');
     }
     if ('body' in p && !p.body.trim()) {
-      (op === 'reply' ? $('reply' + id) : $('body'))?.focus();
+      $(op === 'reply' ? 'reply' + id : op === 'note' ? 'note' : 'body')?.focus();
       throw Error('请先填写内容。');
     }
     const question = {
@@ -834,14 +913,16 @@
       clear: '确认清除这条额度限制？',
     }[op];
     if (question && !window.confirm(question)) return;
-    const result = await ctx.api(op === 'send' ? 'post' : op === 'clear' ? 'limit' : op, p);
-    if ('body' in p) drafts.delete(op === 'reply' ? +id : bodyKey());
+    const action = op === 'send' || op === 'note' ? 'post' : op === 'clear' ? 'limit' : op;
+    const result = await ctx.api(action, p, false, ctx.project);
+    if ('body' in p) drafts.delete(op === 'reply' ? +id : op === 'note' ? 'note:' + id : bodyKey());
     await ctx.refresh();
     await load();
     if (op === 'post' || op === 'send') $('body')?.focus({ preventScroll: true });
     if (op !== 'post') {
       const feedback = {
         send: '已派研判单 #' + result?.task,
+        note: '已写入工单 #' + id + ' 的协作记录',
         discuss: '已派发 ' + p.reviewers?.length + ' 张讨论工单',
         reply: '已答复，原工单恢复领取',
         ask: '已发出问题，等待答复',
@@ -894,6 +975,7 @@
     root.oninput = (e) => {
       const field = e.target;
       if (field === $('body')) drafts.set(bodyKey(), field.value);
+      if (field === $('note')) drafts.set('note:' + job, field.value);
       if (field.id.startsWith('ch-reply')) drafts.set(Number(field.id.slice(8)), field.value);
       if (field === $('find')) {
         const q = field.value.toLowerCase().trim();
@@ -934,7 +1016,8 @@
       }
       if (e.key === 'Enter' && e.target === $('search')) op = 'search';
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && tab === 0) {
-        if (e.target === $('body')) op = $('invite') && !$('invite').hidden ? 'discuss' : 'post';
+        if (!readOnlyRoom() && e.target === $('body'))
+          op = $('invite') && !$('invite').hidden ? 'discuss' : 'post';
         else if (e.target.id.startsWith('ch-reply')) {
           op = 'reply';
           id = e.target.id.slice(8);
@@ -954,14 +1037,26 @@
     open: async (state) => {
       if (!root) setup();
       if (busy) return;
+      const requested = state.job ? Number(state.job) : '';
+      if (state.job && (!Number.isSafeInteger(requested) || requested <= 0)) throw Error('工单号无效。');
+      if (ctx?.project !== state.project) drafts.clear();
+      // A direct link can replace a visible thread. Never retarget its old composer.
+      root.inert = true;
       ctx = state;
-      tab = 0;
-      room = 'team';
+      job = requested;
+      tab = job ? 1 : 0;
+      room = state.room ?? 'team';
       search = '';
-      job = '';
-      await load();
-      root.showModal();
-      $('log').scrollTop = $('log').scrollHeight;
+      try {
+        if (!(await load(!job && state.room == null))) return;
+      } catch (error) {
+        if (ctx === state && root.open) root.close();
+        throw error;
+      } finally {
+        if (ctx === state) root.inert = false;
+      }
+      if (!root.open) root.showModal();
+      if ($('log')) $('log').scrollTop = $('log').scrollHeight;
     },
   };
 })();

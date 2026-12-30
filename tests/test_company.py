@@ -43,8 +43,13 @@ class TeamTests(unittest.TestCase):
         s = self.c.run(6)
         self.assertEqual(len(s["agents"]), len(ROLES))
         self.assertEqual(set(a["id"] for a in s["agents"]), set(t["agent"] for t in s["tasks"]))
-        self.assertTrue(all(t["state"] == "done" for t in s["tasks"]), s["tasks"])
         ts = {t["action"]: t for t in s["tasks"]}
+        self.assertTrue(
+            all(t["state"] == "done" for t in s["tasks"] if t["action"] != "route"),
+            s["tasks"],
+        )
+        self.assertEqual(ts["route"]["state"], "queued")
+        self.assertIn(f"#{ts['corridor']['id']}", ts["route"]["waiting"])
 
         def result(k):
             return self.c.show(ts[k]["id"])["evidence"]["result"]["data"]

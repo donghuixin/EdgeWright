@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="/studio.css" />
     <link rel="stylesheet" href="/planner.css" />
     <link rel="stylesheet" href="/access.css" />
+    <link rel="stylesheet" href="/review.css" />
+    <link rel="stylesheet" href="/knowledge.css" />
   </head>
   <body>
     <header>
@@ -29,7 +31,7 @@
           <div id="tabs"></div>
           <div id="tools"></div>
           <div id="viewport">
-            <div id="flow" hidden></div>
+            <div id="flow" role="region" aria-label="工序图，可滚轮缩放和拖动平移" tabindex="0" hidden></div>
             <canvas id="board" aria-label="设计画布，可拖动和滚动缩放" tabindex="0"></canvas>
             <div id="legend"></div>
             <div id="coordinates"></div>

@@ -1,6 +1,6 @@
 import { openPlanner, portrait } from './planner.js';
 import { Board, adapt, layerColor, layerName } from './board.js';
-import { graph, attach } from './flow.js';
+import { graph, flowViewport } from './flow.js';
 const $ = (id) => document.getElementById(id);
 const paths = {
   undo: 'M9 5L3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
@@ -108,7 +108,9 @@ const eventsText = {
 };
 const currentJob = (t) => t.state !== 'superseded' && t.active !== false;
 const state = (t) => t.decision || t.verdict || t.state;
-const status = (t) => tag(stateText[state(t)], state(t));
+const status = (t) => t.route_waiting && currentJob(t)
+  ? tag('布线未放行', 'review')
+  : tag(stateText[state(t)], state(t));
 const roleIcon = (r) =>
   ({
     architect: 'architect',
@@ -133,14 +135,28 @@ const roleIcon = (r) =>
   })[r] || 'chip';
 const stateClass = (t) => currentJob(t) && (['failed', 'block'].includes(t.state) || t.verdict === 'block');
 const boardName = { pcb: 'PCB 版图', page: '原理图', place: '布局提案' };
+const schematicSourceText = {
+  native: '嘉立创原图',
+  geometry: '几何示意 · 尚无原图',
+  filtered: '几何示意 · 已切换显示项',
+  unavailable: '几何示意 · 原图加载失败',
+  loading: '几何示意 · 原图加载中',
+};
 const fmt = (n) => (Number.isFinite(n) ? n.toFixed(3) : '—');
-const [startupKey, startupView] = location.hash.slice(1).split('/');
+const [startupKey, startupView, startupProject] = location.hash.slice(1).split('/');
 let sessionToken = startupKey || sessionStorage.getItem('ew-key') || '';
 if (location.hash) {
   sessionStorage.setItem('ew-key', sessionToken);
   history.replaceState({}, '', location.pathname);
 }
 let showFlow = false;
+const flow = flowViewport($('flow'), (scale, minimum, maximum) => {
+  const readout = $('flow-scale');
+  if (!readout) return;
+  readout.textContent = (scale * 100).toFixed(scale < 0.1 ? 1 : 0) + '%';
+  $('tools').querySelector('[data-op="flow-zoom"][data-v="0.8"]').disabled = scale <= minimum;
+  $('tools').querySelector('[data-op="flow-zoom"][data-v="1.25"]').disabled = scale >= maximum;
+});
 let S,
   project = sessionStorage.getItem('ew-project') || '',
   mode = 'work',
@@ -157,7 +173,9 @@ let S,
   latestDoc = null,
   selectedRole = '',
   cli = { session: '', probe: null, tree: null, snapshot: null, report: null },
-  polling = false;
+  polling = false,
+  pollTimer,
+  pollInterrupted = false;
 const modal = $('modal');
 const current = () => S.agents.find((a) => a.id === agentFilter);
 const agentName = (id) => S.agents.find((a) => a.id === id)?.name || id;
@@ -258,12 +276,14 @@ const jobsDone = () => currentJobs().filter((t) => t.state === 'done').length;
 const currentJobs = () => S.tasks.filter(currentJob);
 
 function notify(text, error = false) {
+  if (!sessionToken) return;
   $('notice').textContent = text;
   $('notice').className = error ? 'error visible' : 'visible';
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => ($('notice').className = ''), error ? 8500 : 3500);
 }
-async function api(action, params = {}, silent = false) {
+async function api(action, params = {}, silent = false, targetProject = project) {
+  if (!sessionToken) throw Error('工作台会话已失效');
   if (!silent) {
     loading++;
     document.body.classList.add('busy');
@@ -272,16 +292,28 @@ async function api(action, params = {}, silent = false) {
     const res = await fetch('/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sessionToken },
-      body: JSON.stringify({ action, params, project }),
+      body: JSON.stringify({ action, params, project: targetProject }),
     });
+    if (res.status === 403) {
+      if (sessionToken) requireSession();
+      throw Error('工作台会话已失效');
+    }
+    if (!sessionToken) throw Error('工作台会话已失效');
+    if (res.ok && ['review.asset','knowledge.pdf'].includes(action)) return res.blob();
     const body = await res.json();
-    if (!res.ok) throw Error(body.error || '本地工作台连接失败');
+    if (!sessionToken) throw Error('工作台会话已失效');
+    if (!res.ok) {
+      const error = Error(body.error || '本地工作台连接失败');
+      error.status = res.status;
+      throw error;
+    }
     return body.data;
   } finally {
     if (!silent && --loading === 0) document.body.classList.remove('busy');
   }
 }
 function failure(e) {
+  if (!sessionToken) return;
   notify(e.message || String(e), true);
   console.warn(e);
 }
@@ -295,6 +327,11 @@ const board = new Board($('board'), {
     if ($('zoom')) $('zoom').textContent = zoom + '%';
     $('scale').innerHTML = `<span style="width:${len}px"></span>${unit} ${board.data.unit}`;
     if ($('gridSize')) $('gridSize').textContent = grid + ' ' + board.data.unit;
+    const preview = board.pagePreviewSource();
+    const label = $('schematic-source');
+    if (label && schematicSourceText[preview] && label.textContent !== schematicSourceText[preview])
+      label.textContent = schematicSourceText[preview];
+    if ($('schematic-pixels')) $('schematic-pixels').disabled = preview !== 'native';
   },
 });
 function selectRef(ref, focus = false) {
@@ -311,6 +348,7 @@ function selectNet(name) {
   renderInspector();
 }
 function resetProject(id) {
+  knowledgeDest = null;
   sessionStorage.setItem('ew-project', id);
   $('flow').replaceChildren();
   showFlow = false;
@@ -336,6 +374,7 @@ async function refresh(skip = false) {
     s.events[0]?.id === S.events[0]?.id &&
     s.projects.join() === S.projects.join() &&
     s.models_error === S.models_error &&
+    s.knowledge_enabled === S.knowledge_enabled &&
     JSON.stringify(s.models) === JSON.stringify(S.models)
   )
     return;
@@ -346,8 +385,44 @@ async function refresh(skip = false) {
   render();
   if (mode === 'work') await loadBoard();
 }
+let knowledgeModule, knowledgeDest;
+async function renderKnowledge() {
+  const target = project, active = S;
+  knowledgeModule ??= await import('./knowledge.js');
+  if (active !== S || mode !== 'knowledge') return;
+  const desired = knowledgeDest;
+  knowledgeDest = null;
+  await knowledgeModule.showKnowledge({
+    project: target, el: $('other'), state: S, api, notify,
+    active: () => mode === 'knowledge' && project === target,
+    task: id => taskDetails(id),
+  }, desired);
+}
+let reviewModule, openOutput;
+async function renderReview() {
+  const active = S, target = project;
+  reviewModule ??= await import('./review.js');
+  if (active !== S || mode !== 'review') return;
+  const dest = openOutput;
+  openOutput = null;
+  await reviewModule.showReview({
+    project: target, el: $('other'), state: S, group: collection(S), notify, api, refresh,
+    active: () => mode === 'review' && project === target,
+    task: id => taskDetails(id),
+    switchProject: async id => {
+      if (!S.projects.includes(id)) throw Error('请核对项目。');
+      resetProject(id);
+      mode = 'review';
+      await refresh();
+    }
+  }, dest);
+}
 function render() {
   if (!S) return;
+  document.body.classList.remove('connection-required');
+  if (mode === 'review' && !S.review_enabled) mode = 'journal';
+  if (mode === 'knowledge' && !S.knowledge_enabled) mode = 'team';
+  if (mode !== 'review') reviewModule?.leaveReview();
   $('workspace').hidden = mode !== 'work';
   $('other').hidden = mode === 'work';
   const demo = { solo: '单人示例', pair: '双人示例', full: '全阵容示例' }[S.meta.demo];
@@ -357,7 +432,10 @@ function render() {
   $('nav').innerHTML =
     [
       ['work', 'board', '设计工作台'],
+      ...(S.review_enabled ? [['review','layers','设计产物']] : []),
+      ['journal', 'history', '工单与记录'],
       ['team', 'team', '工程团队'],
+      ...(S.knowledge_enabled ? [['knowledge', 'search', '工程知识库']] : []),
       ['eda', 'terminal', '嘉立创 EDA'],
     ]
       .map(([v, i, n]) => btn('mode', i, n, v, mode === v ? 'active' : ''))
@@ -379,6 +457,9 @@ function render() {
   }
   if (mode === 'team') renderTeam();
   if (mode === 'eda') renderEDA();
+  if (mode === 'journal') loadJournal().catch(failure);
+  if (mode === 'review') renderReview().catch(failure);
+  if (mode === 'knowledge') renderKnowledge().catch(failure);
 }
 function renderLeft() {
   const items = viewTabs();
@@ -444,22 +525,30 @@ function renderTools() {
   $('flow').hidden = !showFlow;
   if (!showFlow) $('flow').replaceChildren();
   if (showFlow) {
-    const pos = [$('flow').scrollLeft, $('flow').scrollTop];
     const tasks = currentJobs();
     const visible = new Set(tasks.map((t) => t.id));
     // Keep old nodes if any retained work still depends on a previous revision.
     const complete = tasks.length && tasks.every((t) => t.deps.every((i) => visible.has(i)));
-    attach($('flow'), graph(complete ? { ...S, tasks } : S, esc, agentName, status));
-    $('flow').scrollTo(...pos);
     $('tools').innerHTML =
-      btn('plan', 'layers', '按输入排程', '', 'lit') + '<small>悬停追踪依赖 · 点击检查工单</small>';
+      btn('plan', 'layers', '按输入排程', '', 'lit') +
+      '<div class="vr"></div>' +
+      btn('flow-fit', 'fit', '查看全图', '', '', '查看全图 · 0') +
+      ico('flow-zoom', 'minus', '缩小工序图', '0.8') +
+      btn('flow-reset', '', '100%', '', 'mono', '恢复 100%') +
+      ico('flow-zoom', 'add', '放大工序图', '1.25') +
+      '<small class="flowHint">滚轮缩放 · 拖动平移 · 点击工单查看详情</small>';
+    $('tools').querySelector('[data-op="flow-reset"] span').id = 'flow-scale';
+    flow.show(graph(complete ? { ...S, tasks } : S, esc, agentName, status), project);
     return;
   }
+  const schematic = sourceType() === 'page';
   $('tools').innerHTML =
-    ico('fit', 'fit', '适应窗口 · 0') +
+    (schematic ? btn('fit', 'fit', '全图', '', '', '全图 · 0') : ico('fit', 'fit', '适应窗口 · 0')) +
     ico('zoom', 'minus', '缩小', '0.8') +
     '<span id="zoom" class="mono">100%</span>' +
     ico('zoom', 'add', '放大', '1.25') +
+    (schematic ? '<button id="schematic-pixels" type="button" data-op="schematic-pixels" ' +
+      'title="保持画面中心，以原图像素比例检查局部" disabled>原图 1∶1</button>' : '') +
     `<div class="vr"></div>` +
     ico('toggle', 'grid', '切换网格', 'grid', board.opts.grid ? 'lit' : '') +
     btn('toggle', 'net', source === 'place' ? '飞线' : '走线', 'lines', board.opts.lines ? 'lit' : '') +
@@ -475,10 +564,8 @@ function renderLegend() {
     : source === 'place'
       ? '<span>2L</span> 布局 · 飞线示意'
       : sourceType() === 'page'
-        ? '<span>SCH</span> ' +
-          (b.preview && board.opts.refs && board.opts.lines
-            ? esc(b.preview.title) + ' · 原生图页'
-            : '图页几何')
+        ? '<span>SCH</span> <strong id="schematic-source">' +
+          esc(schematicSourceText[board.pagePreviewSource()]) + '</strong>'
         : `<span>PCB</span> ${b.tracks.length.toLocaleString()} 线段 · ${b.vias.length.toLocaleString()} 过孔`;
   $('coordinates').textContent = '';
   $('scale').textContent = '';
@@ -613,7 +700,7 @@ function renderConsole() {
       selected
         .map(
           (t) =>
-            `<tr class="${active(t)}" data-op="task" data-v="${t.id}" tabindex="0"><td>#${String(t.id).padStart(2, '0')}</td><td title="${esc(t.title)}">${esc(t.title)}</td><td>${esc(agentName(t.agent))}</td><td>${status(t)}</td><td>${esc(t.summary || t.waiting || taskHint(t))}</td></tr>`,
+            `<tr class="${active(t)}" data-op="task" data-v="${t.id}" tabindex="0"><td>#${String(t.id).padStart(2, '0')}</td><td title="${esc(t.title)}">${esc(t.title)}</td><td>${esc(agentName(t.agent))}</td><td>${status(t)}</td><td>${esc(t.route_waiting || t.summary || t.waiting || taskHint(t))}</td></tr>`,
         )
         .join('') +
       '</tbody></table>' +
@@ -651,6 +738,7 @@ function renderTeam() {
       <div class="object">${portrait(a.role, spec.duties)}<div><b>${esc(a.name)}</b><small>${esc(spec.team)} · ${esc(a.id)}</small></div>${problems.length ? btn('task', 'issue', problems.length > 1 ? problems.length + ' 单异常' : problems[0].state === 'failed' ? '运行失败' : '检查未通过', problems[0].id, 'ew-issue-btn', '查看异常工单 #' + problems[0].id) : memberState(a, assignments)}</div>
       ${spec.duties?.length > 1 ? `<div class="arch-duties">${spec.duties.map((r) => tag(dutyLabel(r), 'info')).join('')}</div>` : ''}
       <p>${esc(spec.mission)}</p>
+      ${S.knowledge_enabled && !['record', 'cut'].includes(a.role) ? btn('kb-agent', 'search', '岗位知识', a.id, 'outline') : ''}
       ${problems.map((t) => btn('task', 'right', '#' + t.id + ' ' + (t.summary || t.title), t.id, 'ew-problem', t.title + ' · ' + (t.summary || '查看原因'))).join('')}
       <div class="ew-load" aria-hidden="true"><i style="width:${assignments.length ? (100 * done) / assignments.length : 0}%"></i></div>
       <button class="model-binding" data-op="binding" data-v="${esc(a.id)}" title="${esc(modelName(m))} · 切换模型">
@@ -1425,7 +1513,31 @@ function resultDetails(action, data) {
   } catch {
     overview = msg('当前交付格式无法生成图表，请查看下方原始数据。');
   }
-  return (overview ? title('结果概览') + overview : '') + title('交付明细') + viewJson(data);
+  const reportOverview = overview ? title('结果概览') + overview : '';
+  const readability = action === 'page_review' && data.readability;
+  if (!readability) return reportOverview + title('交付明细') + viewJson(data);
+
+  const point = (coords) => '(' + coords.join(', ') + ')';
+  function example(value) {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return point(value);
+    if (Object.hasOwn(value, 'reference')) return Object.hasOwn(value, 'pin')
+      ? value.reference + '.' + (value.pin ?? '脚号缺失')
+      : value.reference + ' · ' + value.pins + ' 脚';
+    if (value.from && value.to)
+      return (value.wire || '导线') + ' · ' + point(value.from) + ' → ' + point(value.to);
+    return value.text + ' · ' + point(value.at);
+  }
+  const findings = readability.findings.map((item) =>
+    '<li><strong>' + esc(item.summary) + '</strong> · ' + esc(item.count) +
+    (item.examples.length ? msg(item.examples.slice(0, 3).map(example).join('　·　')) : '') + '</li>',
+  );
+  return reportOverview + title('原理图可读性') + msg(readability.scope) +
+    info('正交线段', readability.metrics.orthogonal_segments) +
+    info('需人工判读的导线记录', readability.metrics.ambiguous_wire_records) +
+    (findings.length ? '<ul>' + findings.join('') + '</ul>' : msg('自动检查 0 项发现。')) +
+    '<h3>原图复核</h3><ul>' + readability.manual_checks.map((check) => '<li>' + esc(check) + '</li>').join('') + '</ul>' +
+    '<details><summary>查看完整原始数据</summary>' + viewJson(data) + '</details>';
 }
 function issueDetail(t, data) {
   if (!currentJob(t) || !stateClass(t)) return '';
@@ -1468,7 +1580,9 @@ function issueDetail(t, data) {
    ${upstream.map((i) => btn('task', 'arrow', '#' + i, i, 'strip')).join('')}</div>`;
 }
 async function taskDetails(id, attempt) {
+  const target = project;
   const r = await api('show', { task: Number(id), attempt });
+  if (target !== project) return;
   report = r;
   activeTask = Number(id);
   renderConsole();
@@ -1478,13 +1592,14 @@ async function taskDetails(id, attempt) {
   const past = attempt != null;
   const pending = !past && t.state === 'queued' && t.action === 'consult';
   const model = binding(t.agent);
-  const waiting = S.tasks.find((j) => j.id === t.id)?.waiting;
+  const live = !past && S.tasks.find((j) => j.id === t.id);
+  const waiting = live?.waiting;
   const deps = t.deps.map((i) => btn('task', 'file', '#' + i, i, 'strip')).join('');
-  let actions = '';
+  let actions = !past && currentJob(t) ? btn('talk-job', 'team', '工单讨论', id, 'outline') : '';
   if (!past && result && currentJob(t)) {
     actions += btn('export', 'download', '导出交付', '', 'outline');
     if (result.data.proposal) actions += btn('adopt', 'edit', '查看输入提案', id, 'outline');
-    if (t.verdict !== 'block' && !t.decision) actions += btn('accept', 'check', '接收交付', id, 'primary');
+    if (t.verdict !== 'block' && !t.decision && !live?.route_waiting) actions += btn('accept', 'check', '接收交付', id, 'primary');
   }
   if (pending) {
     if (!waiting && runnable(model)) actions += btn('model', 'wand', '执行模型研判', id, 'primary');
@@ -1496,14 +1611,20 @@ async function taskDetails(id, attempt) {
     actions += btn('return', 'edit', '退回修改', id, 'outline');
   if (!past && t.state === 'queued' && t.source && !S.inputs[t.source])
     actions += btn('put', 'upload', '补充输入', t.source, 'primary');
+  if (S.knowledge_enabled && !['record','cut'].includes(t.duty || S.agents.find(a=>a.id===t.agent)?.role))
+    actions += btn('kb-job', 'search', '知识依据', past ? id+'@'+attempt : id, 'outline');
+  if (S.review_enabled)
+    actions += btn('see-output', 'layers', past ? '查看本次产物' : '查看设计产物', past ? id+'@'+attempt : id, 'outline');
+  if (S.inputs['dev-history'] && !past)
+    actions += btn('journal-linked', 'folder', '关联成果', id, 'outline');
   const version = r.history
     .map((h) => opt(h.attempt, '第 ' + h.attempt + ' 次 · ' + time(h.started), h.attempt === t.attempt))
     .join('');
   dialog(
     '#' + id + '  ' + t.title,
-    `<div class="between">${status(t)}<span>${esc(agentName(t.agent))} · ${esc(t.action)}</span>
+    `<div class="between">${status(live || t)}<span>${esc(agentName(t.agent))} · ${esc(t.action)}</span>
     ${version ? `<select id="attempt">${version}</select>` : ''}</div>
-      <h3>${esc(!currentJob(t) ? taskHint(t) : t.summary || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
+      <h3>${esc(!currentJob(t) ? taskHint(t) : live?.route_waiting || readableSummary(t.summary) || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
     ${!past ? issueDetail(t, result?.data) : ''}
     ${t.source ? info('输入', t.source) : ''}${deps ? `<div class="deps">前置交付 ${deps}</div>` : ''}
     ${t.feedback ? msg('修改意见 · ' + t.feedback) : ''}
@@ -1573,6 +1694,57 @@ function nativeWrite(action) {
 }
 async function operate(op, v) {
   switch (op) {
+    case 'kb-agent':
+    case 'kb-job': {
+      if (modal.open) modal.close();
+      const [taskId, attempt] = String(v).split('@');
+      knowledgeDest = op === 'kb-agent' ? { agent: v }
+        : { task: Number(taskId), attempt: Number(attempt) || undefined };
+      mode = 'knowledge';
+      render();
+      break;
+    }
+    case 'see-output':
+      if (modal.open) modal.close();
+      openOutput = { task: Number(v.split('@')[0]), attempt: Number(v.split('@')[1]) || 0 };
+      mode = 'review';
+      render();
+      break;
+    case 'talk-job':
+      if (modal.open) modal.close();
+      await window.ewCollab.open({ api, refresh, notify, state: S, project, job: Number(v) });
+      break;
+    case 'journal-open':
+      await journalOpen(v);
+      break;
+    case 'journal-tab':
+      journalView.tab = v;
+      journalView.query = '';
+      drawJournal();
+      break;
+    case 'journal-scope':
+      journalView.scope = v;
+      if (v && v !== project && journalData.some(b => b.id === v)) {
+        resetProject(v);
+        mode = 'journal';
+        await refresh();
+      } else drawJournal();
+      break;
+    case 'journal-linked':
+      if (modal.open) modal.close();
+      mode = 'journal';
+      journalView.key = undefined;
+      journalView.scope = project;
+      journalView.tab = 'records';
+      journalView.query = journalId(Number(v));
+      render();
+      break;
+    case 'journal-reload':
+      await refresh();
+      break;
+    case 'journal-export':
+      journalExport();
+      break;
     case 'close':
       modal.close();
       break;
@@ -1583,6 +1755,7 @@ async function operate(op, v) {
       modal.close();
       $('notice').className = '';
       resetProject(v);
+      if (collection(S)?.boards.some(b=>b.id===v)) mode = 'review';
       await refresh();
       break;
     case 'mode':
@@ -1593,6 +1766,15 @@ async function operate(op, v) {
     case 'flow':
       showFlow = true;
       render();
+      break;
+    case 'flow-fit':
+      flow.fit();
+      break;
+    case 'flow-zoom':
+      flow.zoom(Number(v));
+      break;
+    case 'flow-reset':
+      flow.reset();
       break;
     case 'source':
       showFlow = false;
@@ -1858,6 +2040,9 @@ async function operate(op, v) {
     case 'fit':
       board.fit();
       break;
+    case 'schematic-pixels':
+      board.inspectPixels();
+      break;
     case 'zoom':
       board.enlarge(Number(v));
       break;
@@ -1997,7 +2182,10 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest('tr[data-op]') && e.key === 'Enter') e.target.closest('tr').click();
   if (modal.open || mode !== 'work' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key.toLowerCase() === 'f') find();
-  if (e.key === '0') board.fit();
+  if (e.key === '0' && !e.target.closest('input, textarea, select, [contenteditable]')) {
+    if (showFlow) flow.fit();
+    else board.fit();
+  }
 });
 const split = document.querySelector('.split');
 split.onpointerdown = (e) => {
@@ -2034,27 +2222,307 @@ try {
 } catch {
   theme(false);
 }
+// A collection points only to first-level workspaces exposed by this authenticated server.
+function collection(s) {
+  try {
+    const group = JSON.parse(s.meta.studio_collection || 'null');
+    if (!group?.boards?.length || !group.boards.some(b => b.id === group.home) ||
+        !group.boards.every(b => s.projects.includes(b.id) && typeof b.name === 'string')) return null;
+    return group;
+  } catch { return null; }
+}
+let journalSeq = 0;
+const journalView = { tab: 'tasks', scope: '', query: '', scroll: 0 };
+const journalLabels = { tasks: '交互工单', messages: '会话', runs: '运行版本', events: '项目动态', records: '阶段成果', issues: '待核实' };
+let journalData = [];
+const journalStamp = at => at ? new Date(at * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
+const journalId = n => '#' + String(n).padStart(2, '0');
+const readableSummary = value => String(value || '').split('证据相对于')[0].trim();
+
+async function boardLog(b, active) {
+  const call = (a, p) => api(a, p, true, b.id);
+  const s = b.id === active.project ? active : await call('status', {});
+  const archive = s.inputs['dev-history'] ? await call('get', { source: 'dev-history' }) : {};
+  let activity;
+  if (s.activity_enabled) activity = await call('activity', {});
+  else {
+    // Older, still-running servers expose only the latest 120 events in status.
+    const hub = await call('hub', {});
+    const events = [...new Map([...(archive.events || []), ...s.events].map(x => [x.id, x])).values()];
+    const runs = [...(archive.runs || [])];
+    const changed = s.tasks.filter(t => t.attempt && !runs.some(r => r.task === t.id && r.attempt === t.attempt && r.ended));
+    for (const t of changed) {
+      const detail = await call('show', { task: t.id });
+      for (const r of detail.history) {
+        const i = runs.findIndex(x => x.task === t.id && x.attempt === r.attempt);
+        const row = { task: t.id, attempt: r.attempt, started: r.started, ended: r.ended, worker: r.worker, error: r.error };
+        if (i === -1) runs.push(row);
+        else runs[i] = row;
+      }
+    }
+    activity = { events, runs, messages: hub.messages };
+  }
+  const names = Object.fromEntries(s.agents.map(a => [a.id, a.name]));
+  const name = id => id === 'owner' ? '负责人' : names[id] || id || '';
+  const byId = Object.fromEntries(s.tasks.map(t => [t.id, t]));
+  const chat = activity.messages.map(x => ({ ...x, writer: name(x.author), archived: archive.archivedAnswerIds?.includes(x.id) }));
+  const tasks = s.tasks.map(t => ({ ...t, task: t.id, writer: name(t.agent), body: t.route_waiting || t.summary || t.waiting || t.feedback,
+    count: chat.filter(x => x.task === t.id).length, at: Math.max(0,...activity.events.filter(e => e.task === t.id).map(e => e.at)) }));
+  const runs = activity.runs.map(x => ({ ...x, at: x.ended || x.started, title: byId[x.task]?.title,
+    writer: name(byId[x.task]?.agent), body: x.error || (x.ended ? '已归档' : '执行中') }));
+  const events = activity.events.map(x => ({ ...x, title: eventsText[x.kind] || ({running:'开始执行',done:'提交结果',answer:'研判答复'})[x.kind] || x.kind, body:x.note,writer:name(x.agent) }));
+  return { ...b, tasks, messages: chat, runs, events, records: archive.records || [], issues: archive.issues || [],
+    filesRoot: archive.filesRoot, provenance: archive.provenance, titles: byId };
+}
+
+async function loadJournal() {
+  const seq = ++journalSeq, active = S, group = collection(active);
+  const boards = group?.boards || [{ id: active.project, name: active.name }];
+  const key = JSON.stringify(boards);
+  if (journalView.key !== key) {
+    if (journalView.key !== undefined) Object.assign(journalView, {tab:'tasks',scope:'',query:''});
+    journalView.key = key;
+    journalData = [];
+  }
+  if (!$('ewJournal') || !journalData.length) $('other').innerHTML = '<div class="room">读取工单和开发记录…</div>';
+  try {
+    const data = await Promise.all(boards.map(b => boardLog(b, active)));
+    if (mode !== 'journal' || seq !== journalSeq || active !== S) return;
+    journalData = data;
+    drawJournal();
+  } catch (e) {
+    if (mode !== 'journal' || seq !== journalSeq) return;
+    $('other').innerHTML = '<section class="room">' + msg(e.message) + btn('journal-reload','refresh','重新读取','','outline') + '</section>';
+  }
+}
+
+function journalRows(kind) {
+  const seen = new Map(), rows = [];
+  for (const b of journalData) {
+    if (journalView.scope && journalView.scope !== b.id) continue;
+    for (const x of b[kind]) {
+      const item = { ...x, b, linked: [{ b, ids:x.tasks || [] }] };
+      if (x.uid && seen.has(x.uid)) { seen.get(x.uid).linked.push(...item.linked); continue; }
+      if (x.uid) seen.set(x.uid, item);
+      rows.push(item);
+    }
+  }
+  if (!['tasks','issues'].includes(kind)) rows.sort((a,b) => b.at - a.at);
+  return rows;
+}
+
+function journalExport() {
+  const payload = journalData.filter(b => !journalView.scope || b.id === journalView.scope);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' }));
+  a.download = (journalView.scope || S.main) + '-开发记录.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+async function journalOpen(value) {
+  const [target, action, id, attempt] = JSON.parse(value);
+  const b = journalData.find(b => b.id === target);
+  if (!b || (id && !b.titles[id])) throw Error('工程或工单已变更，请刷新。');
+  if (action === 'path') {
+    await navigator.clipboard.writeText(attempt);
+    notify('已复制本机路径');
+    return;
+  }
+  if (target !== project) {
+    resetProject(target);
+    mode = 'journal';
+    await refresh();
+  }
+  if (project !== target || S.project !== target) return;
+  if (action === 'output') return operate('see-output', String(id) + (attempt ? '@'+attempt : ''));
+  if (action === 'artifact') {
+    openOutput = {item: attempt};
+    mode = 'review';
+    render();
+    return;
+  }
+  if (action === 'work') return operate('mode','work');
+  if (action === 'talk') return operate('talk-job', id);
+  if (action === 'room') return window.ewCollab.open({api,refresh,notify,state:S,project,room:attempt});
+  return taskDetails(id, attempt);
+}
+
+function drawJournal() {
+  if (mode !== 'journal' || !journalData.length) return;
+  const { scope, tab, query } = journalView, root = $('other');
+  const group = collection(S), buttons = [];
+  const count = kind => journalRows(kind).length;
+  const entries = journalRows('tasks');
+  const issueCount = entries.filter(t => t.verdict === 'block').length;
+  if (journalData.length > 1) buttons.push(btn('journal-scope','','全部板卡','',!scope ? 'selected':''));
+  for (const b of journalData) buttons.push(btn('journal-scope','', b.name + ' · ' + b.tasks.length, b.id,scope === b.id || journalData.length === 1 ? 'selected':''));
+  const tabs = Object.entries(journalLabels).map(([key, label]) => {
+    const n = count(key);
+    return n || !['issues','records'].includes(key) ? btn('journal-tab','',label + ' ' + n,key,tab === key ? 'selected':'') : '';
+  }).join('');
+  const provenance = journalData.find(x => x.provenance)?.provenance;
+  const oldScroll = $('jrRows')?.scrollTop || 0;
+  const preserve = $('ewJournal')?.dataset.tab === tab + scope;
+  const editing = document.activeElement?.id === 'jrSearch';
+  root.innerHTML = `<section id="ewJournal" data-tab="${esc(tab + scope)}">
+    <div class="jr-head"><div><small>开发记录</small><h1>${esc(group?.title || S.name)}</h1></div>
+    <div class="jr-tools">${btn('journal-reload','refresh','刷新','','outline')}${btn('journal-export','download','导出记录','','outline')}</div></div>
+    <div class="jr-scopes"><div>${buttons.join('')}</div>
+    <span>${entries.filter(t => t.state === 'done').length} / ${entries.length} 已交付 · ${entries.filter(t => t.decision === 'accepted').length} 已签收${issueCount ? ' · <b>' + issueCount + ' 张检查未通过</b>' : ''}</span></div>
+    <div class="jr-panel"><div class="jr-tabs">${tabs}<div class="spacer"></div><input id="jrSearch" type="search" aria-label="搜索开发记录" placeholder="搜工单号、工程师、网络或文件" value="${esc(query)}"></div>
+    <div id="jrRows"></div></div>
+    <div class="jr-note">${esc(provenance || '按工程保存工单、会话与运行版本。')} ${tab === 'records' ? '阶段成果日期采用文件修改时间。' : '点击工单查看交付和历史版本，选择讨论可继续追问。'}</div>
+  </section>`;
+  $('jrSearch').oninput = e => { journalView.query = e.target.value; journalList(); };
+  journalList();
+  if (preserve) $('jrRows').scrollTop = oldScroll;
+  if (editing) $('jrSearch').focus();
+}
+function journalList() {
+  const { tab, query } = journalView;
+  const q = query.trim().toLowerCase();
+  const rowList = journalRows(tab).filter(x => {
+    const ids = x.task ? [x.task] : x.linked.flatMap(y => y.ids);
+    if (/^#\d+$/.test(q)) return ids.includes(Number(q.slice(1)));
+    return [x.title,x.body,x.b.name,x.writer,x.agent,x.author,x.b.titles[x.task]?.title,...(x.files || [])]
+      .filter(Boolean).join(' ').toLowerCase().includes(q);
+  });
+  $('jrRows').innerHTML = rowList.map(x => {
+    const b=x.b, id=x.task;
+    const op = (action,label,icon='',task=id,more,board=b,style='outline') =>
+      btn('journal-open',icon,label,JSON.stringify([board.id,action,task,more]),style);
+    const boardName = x.linked.length > 1 ? '两板共用' : b.name;
+    const boardButton = x.linked.length > 1 ? tag(boardName) : op('work',boardName,'',null,null,b,'jr-board');
+    const number = id ? journalId(id) : '';
+    let heading = x.title || '', body = x.body || '', actions='', extra='', detail='';
+    if (tab === 'tasks') {
+      body = readableSummary(body);
+      heading = number + '　' + heading;
+      extra = status(x);
+      detail = '运行 ' + x.attempt + ' 次 · 会话 ' + x.count + ' 条';
+    } else if (tab === 'messages') {
+      heading = (x.archived ? '归档答复' : '消息') + (id ? ' · ' + number + ' ' + (b.titles[id]?.title || '') : '');
+      if (x.archived && body.includes('证据相对于')) {
+        extra = '<details class="jr-files"><summary>文件与校验值</summary><p>' + esc(body.slice(body.indexOf('证据相对于'))) + '</p></details>';
+        body = readableSummary(body);
+      }
+      actions += op('room','进入会话','team',null,x.room);
+    } else if (tab === 'runs') {
+      heading = number + ' · 第 ' + x.attempt + ' 次　' + heading;
+      detail = ({local:'本地工具',host:'宿主',human:'人工'})[x.worker] || x.worker;
+    } else if (tab === 'events') {
+      heading = [number,heading].filter(Boolean).join(' · ');
+    } else {
+      detail = tab === 'records' ? '文件修改时间' : '评审记录';
+      const links = x.linked.map(y => y.ids.map(n => op('task',y.b.name+' '+journalId(n),'',n,null,y.b,'strip')).join('')).join('');
+      const files = (x.files || []).map(f => `<div><code>${esc(f)}</code>${op('path','复制路径','',null,b.filesRoot + '\\' + f.replaceAll('/','\\'))}</div>`).join('');
+      extra = `<details class="jr-files"><summary>关联工单与文件（${x.files?.length || 0}）</summary>${links}${files}</details>`;
+      if (tab === 'records' && S.review_enabled) actions += op('artifact','看图','layers',null,x.uid);
+    }
+    if (id && b.titles[id]) {
+      if (tab === 'tasks' && S.review_enabled) actions += op('output','看图','layers',id);
+      if (tab === 'runs' && S.review_enabled) actions += op('output','本次产物','layers',id,x.attempt);
+      actions += op('task', tab === 'runs' ? '查看此版' : '查看工单', '', id, tab === 'runs' ? x.attempt : null);
+      if (tab === 'tasks' && currentJob(b.titles[id])) actions += op('talk','讨论','team',id,null,b,'jr-talk');
+    }
+    return `<article><div class="jr-by">${boardButton}<span>${esc(x.writer)}</span><time>${esc(journalStamp(x.at))}</time></div>
+      <div class="jr-copy"><strong>${esc(heading)}</strong> ${extra}<p>${esc(body)}</p>${detail ? '<small>'+esc(detail)+'</small>' : ''}</div>
+      <div class="jr-tools">${actions}</div></article>`;
+  }).join('') || msg(q ? '没有匹配的记录，试试其他工单号或关键词。' : '当前范围没有这类记录。');
+}
 async function init() {
   try {
     await refresh();
   } catch (e) {
-    if (project) {
+    if (project && e.status === 400 && ['找不到项目', '项目路径无效'].includes(e.message)) {
       resetProject('');
       await refresh();
     } else throw e;
   }
-  if (startupView === 'team') await operate('mode', 'team');
+  const landing = collection(S);
+  if (startupView === 'knowledge' && S.knowledge_enabled) {
+    if (startupProject && S.projects.includes(startupProject)) resetProject(startupProject);
+    else if (landing && !project) resetProject(landing.home);
+    mode = 'knowledge';
+    await refresh();
+  } else if (startupView === 'journal' && startupProject && S.projects.includes(startupProject)) {
+    resetProject(startupProject);
+    journalView.scope = startupProject;
+    mode = 'journal';
+    await refresh();
+  } else if (landing && !project && !S.tasks.length && !S.agents.length && !sessionStorage.getItem('ew-project')) {
+    resetProject(landing.home);
+    mode = 'review';
+    await refresh();
+  } else if (startupView === 'review' || (!startupView && S.review_enabled)) await operate('mode','review');
+  else if ((landing && !startupView) || startupView === 'journal') await operate('mode', 'journal');
+  else if (startupView === 'team') await operate('mode', 'team');
   else if (['architect', 'collab', 'models'].includes(startupView)) await operate(startupView);
-  setInterval(async () => {
-    if (loading || polling || modal.open || document.hidden) return;
+  pollTimer = setInterval(async () => {
+    if (loading || polling || document.querySelector('dialog[open]') || document.hidden) return;
     polling = true;
     try {
       await refresh(true);
+      if (pollInterrupted) {
+        pollInterrupted = false;
+        notify('已重新连接工作台');
+      }
     } catch (e) {
-      notify('连接中断 · ' + e.message, true);
+      if (sessionToken && !pollInterrupted) {
+        pollInterrupted = true;
+        notify('暂时无法连接工作台，正在重试。', true);
+      }
     } finally {
       polling = false;
     }
   }, 4500);
 }
-init().catch(failure);
+
+function connectionCard(title, hint) {
+  document.title = title + ' · EdgeWright';
+  document.body.classList.add('connection-required');
+  $('workspace').hidden = true;
+  $('other').hidden = false;
+  $('other').innerHTML = '<section class="connection-card" aria-labelledby="connection-title">' +
+    '<h1 id="connection-title" tabindex="-1">' + esc(title) + '</h1>' + hint + '</section>';
+  $('connection-title').focus({ preventScroll: true });
+}
+
+function requireSession() {
+  sessionToken = '';
+  sessionStorage.removeItem('ew-key');
+  clearInterval(pollTimer);
+  clearTimeout(noticeTimer);
+  $('notice').className = '';
+  $('notice').textContent = '';
+  mode = 'disconnected';
+  S = null;
+  reviewModule?.leaveReview();
+  document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+  connectionCard('请重新打开本机工作台',
+    '<p>此标签页没有有效会话。请切回最近一次启动时打开的标签页。</p>' +
+    '<p>如果工作台已重启，可再用原来的启动方式打开项目。Windows 可用 <strong>EdgeWright.cmd</strong>，终端可运行 <code>python -m edgewright serve --open -w "项目路径"</code>。</p>');
+}
+
+async function start() {
+  if (!sessionToken) return requireSession();
+  try {
+    await init();
+  } catch (e) {
+    if (!sessionToken) return;
+    connectionCard('暂时无法连接工作台',
+      '<p>确认本机工作台进程仍在运行，再重试连接。</p>' + msg(e.message) +
+      '<button id="retry-connection" class="outline" type="button">重试连接</button>');
+    $('retry-connection').addEventListener('click', (event) => {
+      event.currentTarget.disabled = true;
+      start();
+    }, { once: true });
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  // A launcher URL may be pasted into this tab, which only changes its fragment.
+  if (location.hash.length > 1) location.reload();
+});
+start();

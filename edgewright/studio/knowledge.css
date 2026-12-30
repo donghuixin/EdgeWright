@@ -1,0 +1,256 @@
+#ewKnowledge {
+  max-width: 1360px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+#ewKnowledge .kb-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ewKnowledge .kb-head {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+#ewKnowledge .kb-head p,
+#ewKnowledge .kb-books p {
+  margin-top: 5px;
+  color: var(--gray);
+  font-size: 13px;
+}
+#ewKnowledge .kb-box {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#ewKnowledge .kb-books {
+  margin-bottom: 12px;
+  padding: 16px 20px;
+  max-height: 42vh;
+  overflow: auto;
+}
+#ewKnowledge .kb-books .kb-source {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+#ewKnowledge .kb-tools {
+  padding: 15px 17px 11px;
+  margin-bottom: 18px;
+}
+#ewKnowledge .kb-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px minmax(160px, 26%);
+  gap: 8px;
+}
+#ewKnowledge .kb-search select {
+  text-overflow: ellipsis;
+}
+#ewKnowledge .kb-examples {
+  margin-top: 9px;
+  gap: 3px 6px;
+}
+#ewKnowledge .kb-examples button,
+#ewKnowledge .kb-source button {
+  min-height: 26px;
+  padding: 1px 7px;
+  font-size: 12px;
+}
+#ewKnowledge [data-reset] {
+  margin-left: auto;
+  color: var(--brand);
+}
+#ewKnowledge .kb-grid {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+#ewKnowledge .kb-team {
+  padding: 8px;
+  position: sticky;
+  top: 10px;
+  max-height: calc(100vh - 190px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#ewKnowledge .kb-team .kb-line {
+  padding: 7px 9px 11px;
+  justify-content: space-between;
+}
+#ewKnowledge .kb-team button {
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  padding: 7px 9px;
+  width: 100%;
+  margin-bottom: 2px;
+}
+#ewKnowledge .kb-team small {
+  display: block;
+}
+#ewKnowledge .kb-team b:last-child {
+  font: 13px var(--mono);
+}
+#ewKnowledge .kb-team button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--brand);
+}
+#ewKnowledge .kb-team summary {
+  border-top: 1px solid var(--line);
+  color: var(--gray);
+  font-size: 13px;
+  padding: 10px 9px;
+  margin-top: 6px;
+}
+#ewKnowledge .kb-compact {
+  display: none;
+}
+#ewKnowledge .kb-scope {
+  font-size: 16px;
+  padding: 4px 0;
+}
+#ewKnowledge .kb-job {
+  padding-bottom: 10px;
+}
+#ewKnowledge [data-task] {
+  margin-left: auto;
+}
+#ewKnowledge .kb-topics {
+  font-size: 13px;
+  color: var(--gray);
+  word-spacing: 5px;
+}
+#ewKnowledge .kb-tabs {
+  border-bottom: 1px solid var(--stroke);
+  margin: 9px 0 12px;
+  gap: 4px;
+}
+#ewKnowledge .kb-tabs button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 6px 9px 8px;
+}
+#ewKnowledge .kb-tabs button[aria-pressed="true"] {
+  color: var(--brand);
+  font-weight: 600;
+  border-color: transparent transparent var(--brand);
+}
+#ewKnowledge .kb-note,
+#ewKnowledge .kb-blank {
+  color: var(--soft);
+  padding: 10px 13px;
+  border-radius: 5px;
+  background: var(--raised);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+#ewKnowledge .kb-blank {
+  padding: 34px 16px;
+  text-align: center;
+  border: 1px dashed var(--stroke);
+  background: var(--panel);
+}
+#ewKnowledge .kb-card {
+  padding: 18px 20px 12px;
+  margin-bottom: 12px;
+}
+#ewKnowledge .kb-card h2 {
+  flex: 1 1 220px;
+  font-size: 16px;
+}
+#ewKnowledge .kb-code {
+  padding: 3px 6px;
+  color: var(--green);
+  background: var(--wash);
+  font: 12px/1.4 var(--mono);
+  border-radius: 4px;
+}
+#ewKnowledge dl {
+  display: grid;
+  grid-template-columns: 2.5em 1fr;
+  gap: 6px 10px;
+  line-height: 1.75;
+  color: var(--soft);
+  margin: 13px 0;
+}
+#ewKnowledge dt {
+  font-size: 13px;
+  padding-top: 1px;
+  color: var(--gray);
+}
+#ewKnowledge dd {
+  margin: 0;
+}
+#ewKnowledge .kb-refs {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+#ewKnowledge .kb-source {
+  display: flex;
+  gap: 4px 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--gray);
+  padding: 3px 0;
+}
+#ewKnowledge .kb-source b {
+  font: 12px var(--mono);
+  color: var(--soft);
+}
+#ewKnowledge .kb-source span {
+  flex: 1 1 240px;
+}
+#ewKnowledge .kb-source button {
+  background: var(--raised);
+  color: var(--brand);
+}
+#ewKnowledge .kb-source button:hover {
+  border-color: var(--brand);
+}
+#ewKnowledge .kb-source a {
+  color: var(--brand);
+  text-decoration: none;
+}
+#ewKnowledge .kb-source a:hover {
+  text-decoration: underline;
+}
+#ewKnowledge .kb-card p {
+  margin: 12px 0 5px;
+  color: var(--soft);
+  line-height: 1.75;
+}
+@container (max-width: 800px) {
+  #ewKnowledge .kb-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  #ewKnowledge .kb-team {
+    display: none;
+  }
+  #ewKnowledge .kb-compact {
+    display: block;
+  }
+}
+@container (max-width: 580px) {
+  #ewKnowledge .kb-search {
+    grid-template-columns: minmax(0, 1fr) 62px;
+  }
+  #ewKnowledge .kb-search select {
+    grid-column: 1 / -1;
+  }
+  #ewKnowledge .kb-tabs button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  #ewKnowledge .kb-card,
+  #ewKnowledge .kb-tools,
+  #ewKnowledge .kb-books {
+    padding: 12px;
+  }
+}
+@media (max-width: 700px) {
+  #ewKnowledge { padding: 15px 12px 36px; }
+}

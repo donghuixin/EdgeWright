@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__, models, usage
 from .catalog import ACTIONS, ROLES, clean, digest, encode, find_role, key, skills_for
+from .routing_gate import routing_wait
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT);
@@ -78,7 +79,7 @@ def tasks(db):
     return result
 
 
-def blocked(t, graph, agents, sources):
+def blocked(t, graph, agents, sources, *, route_wait=""):
     if t["state"] != "queued":
         return ""
     if not t.get("active", True):
@@ -91,6 +92,8 @@ def blocked(t, graph, agents, sources):
         return "负责人已暂停"
     if t["source"] and t["source"] not in sources:
         return f"待输入 {t['source']}"
+    if route_wait:
+        return route_wait
     waiting = [str(i) for i in t["deps"] if graph[i]["state"] != "done"]
     if waiting:
         return "等待 #" + ", #".join(waiting)
@@ -101,6 +104,14 @@ def blocked(t, graph, agents, sources):
             if t["resource"] and t["resource"] == r["resource"]:
                 return f"资源忙碌 {t['resource']}"
     return ""
+
+
+def route_hold(db, task, graph, sources):
+    from .collab import gate
+
+    return routing_wait(
+        task, graph, sources, verify=lambda t: gate(db, t["id"], t["run"])
+    )
 
 
 def reap(db):
@@ -379,8 +390,16 @@ class Company:
             sources = {
                 s["id"]: s for s in rows(db, "SELECT id,sha256,revision FROM inputs")
             }
+            if "eda-index" in sources and any(
+                t["action"] == "route" and t.get("active", True) for t in graph.values()
+            ):
+                for row in rows(db, "SELECT id,body FROM inputs WHERE id LIKE 'eda-%'"):
+                    sources[row["id"]].update(body=row["body"])
             for t in graph.values():
-                t["waiting"] = blocked(t, graph, agents, sources)
+                route_wait = route_hold(db, t, graph, sources) if t.get("active", True) else ""
+                t["waiting"] = blocked(t, graph, agents, sources, route_wait=route_wait)
+                if route_wait and t["state"] in ("queued", "done"):
+                    t["route_waiting"] = route_wait
             meta = dict(db.execute("SELECT * FROM meta"))
             return dict(
                 rd_plan=json.loads(meta.pop("rd_plan", "null")),
@@ -391,7 +410,8 @@ class Company:
                 actions=ACTIONS,
                 agents=list(agents.values()),
                 tasks=list(graph.values()),
-                inputs=sources,
+                inputs={key: {k: v for k, v in row.items() if k != "body"}
+                        for key, row in sources.items()},
                 meta=meta,
                 events=rows(db, "SELECT * FROM events ORDER BY id DESC LIMIT 120"),
             )
@@ -470,6 +490,11 @@ class Company:
                 return {"invalidated": invalidate(db, {task}, note)}
             if decision != "accept":
                 raise ValueError("无效的决策")
+            if t["action"] == "route":
+                sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
+                reason = route_hold(db, t, graph, sources)
+                if reason:
+                    raise ValueError(reason)
             seen, queue = set(), [task]
             while queue:
                 i = queue.pop()
@@ -523,7 +548,7 @@ class Company:
                     if t.get("hold", {}).get("kind") != "human":
                         continue
                     t = dict(t, hold=None)
-                if blocked(t, graph, agents, sources):
+                if blocked(t, graph, agents, sources, route_wait=route_hold(db, t, graph, sources)):
                     continue
                 agent = agents[t["agent"]]
                 chosen = worker
@@ -577,6 +602,9 @@ class Company:
                     if chosen != "local":
                         packet["conversation"] = collab.context(db, t)
                         collab.agent_space(self, agent["id"])
+                    from .knowledge import attach
+
+                    attach(self, packet, t.get("duty") or agent["role"], catalog(db))
                     folder = self.root / "runs" / run
                     folder.mkdir(parents=True)
                     write_new(folder / "packet.json", packet)
@@ -724,6 +752,11 @@ class Company:
             folder = self.root / "runs" / run
             packet = read_verified(folder / "packet.json", r["packet_sha"])
             graph = tasks(db)
+            if packet["task"]["action"] == "route":
+                sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
+                reason = route_hold(db, graph[r["task"]], graph, sources)
+                if reason:
+                    raise ValueError(reason)
             for p in packet["upstream"]:
                 if p["sha256"] != self._evidence(db, graph[p["id"]])["sha256"]:
                     raise ValueError("上游已变化")

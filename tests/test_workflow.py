@@ -37,6 +37,50 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(s["tasks"][-1]["action"], "audit")
         self.assertEqual(s["tasks"][-1]["state"], "done")
 
+    def test_route_includes_every_page_and_physical_handoff(self):
+        data = samples()
+        self.c.put("bus", data["bus"])
+        self.assertNotIn("route", {job["action"] for job in propose(self.c)["jobs"]})
+        self.c.put("board", data["board"])
+        pages = [
+            {"key": key, "type": "page", "title": key}
+            for key in ("eda-a", "eda-b")
+        ]
+        pcb = {"key": "eda-layout", "type": "pcb", "title": "layout"}
+        for doc in [*pages, pcb]:
+            self.c.put(doc["key"], doc)
+        self.c.put("eda-index", {"documents": [*pages, pcb]})
+        engineer = self.c.new("schematic")
+        old_review = self.c.assign(engineer, "page_review", source="eda-a")
+        latest_review = self.c.assign(engineer, "page_review", source="eda-a")
+        p = propose(self.c)
+        selected = [i for i, job in enumerate(p["jobs"]) if job["action"] == "route"]
+        self.assertEqual(len(selected), 1)
+        schedule(self.c, p["fingerprint"], selected)
+        tasks = {task["id"]: task for task in self.c.status()["tasks"]}
+        route = next(task for task in tasks.values() if task["action"] == "route")
+        self.assertIn(latest_review, route["deps"])
+        self.assertNotIn(old_review, route["deps"])
+        dependencies = {(tasks[i]["action"], tasks[i]["source"]) for i in route["deps"]}
+        self.assertEqual(
+            dependencies,
+            {
+                ("blueprint", "board"), ("page_review", "eda-a"), ("page_review", "eda-b"),
+                ("placement_review", "eda-layout"),
+                ("place", "board"), ("fit", ""), ("corridor", "bus"),
+            },
+        )
+
+    def test_native_multilayer_layout_has_review_without_synthetic_router(self):
+        pcb = {"key": "eda-layout", "type": "pcb", "title": "layout"}
+        self.c.put(pcb["key"], pcb)
+        self.c.put("eda-index", {"documents": [pcb]})
+        self.c.put("bus", samples()["bus"])
+        planned = {job["action"]: job["source"] for job in propose(self.c)["jobs"]}
+        self.assertEqual(planned["placement_review"], "eda-layout")
+        self.assertNotIn("pcb_review", planned)
+        self.assertNotIn("route", planned)
+
     def test_opt_in_model_and_advice(self):
         a = self.c.new("layout")
         self.c.assign(a)

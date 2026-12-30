@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import secrets
+import socket
 import sqlite3
 import threading
 import webbrowser
@@ -16,6 +17,8 @@ from edgewright_mcp.native import find_lceda_executable
 from .catalog import clean, encode, key
 from .company import Company
 from .models import add_official, available
+from . import knowledge
+from .review import Review
 from .service import native, preview_path, request
 from .solver_catalog import SOLVERS
 from .workflow import documents
@@ -35,6 +38,11 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript"),
     "/flow.js": ("flow.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
+    "/review.js": ("review.js", "text/javascript"),
+    "/review_canvas.js": ("review_canvas.js", "text/javascript"),
+    "/review.css": ("review.css", "text/css"),
+    "/knowledge.css": ("knowledge.css", "text/css"),
+    "/knowledge.js": ("knowledge.js", "text/javascript"),
     "/mark.svg": ("mark.svg", "image/svg+xml"),
 }
 
@@ -74,6 +82,21 @@ class Bench:
             with self.lock:
                 return {"project": self.resolve(params["id"], True).workspace.name}
         c = self.resolve(project)
+        if action == "knowledge.pdf":
+            return knowledge.dispatch(c, "pdf", params)
+        if action.startswith("review."):
+            return Review(c).dispatch(action[7:], params)
+        if action == "activity":
+            # Only the authenticated local owner can read these records. Never
+            # export the secret, lease or token columns of a run.
+            with c.db() as db:
+                return {
+                    "events": [dict(r) for r in db.execute("SELECT * FROM events ORDER BY id")],
+                    "messages": [dict(r) for r in db.execute("SELECT * FROM chat ORDER BY id")],
+                    "runs": [dict(r) for r in db.execute(
+                        "SELECT task,attempt,started,ended,worker,error FROM runs ORDER BY started"
+                    )],
+                }
         if action == "add_official":
             if set(params) != {"kind", "profile", "model"}:
                 raise ValueError("只允许选择服务、配置名和模型 ID")
@@ -98,6 +121,9 @@ class Bench:
                 models=choices,
                 models_error=config_error,
                 documents=docs,
+                activity_enabled=True,
+                review_enabled=(c.root / "design" / "catalog.json").is_file(),
+                knowledge_enabled=knowledge.location(c).is_file(),
                 project=project,
                 main=self.main.workspace.name,
                 projects=self.available(),
@@ -221,6 +247,12 @@ class Handler(BaseHTTPRequestHandler):
             result = self.server.bench.dispatch(
                 clean(data["action"]), data.get("params", {}), data.get("project", "")
             )
+            if data["action"] == "knowledge.pdf":
+                self.reply(200, result, "application/pdf")
+                return
+            if data["action"] == "review.asset":
+                self.reply(200, result, "application/octet-stream")
+                return
             self.reply(200, {"data": result})
         except ConnectionError:
             return
@@ -237,20 +269,34 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)[:1400]})
 
 
+class WorkbenchServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # Windows SO_REUSEADDR can give two processes the same listening
+        # address. A tab then receives responses from different sessions.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def make_server(company, port=0):
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = WorkbenchServer(("127.0.0.1", port), Handler)
     server.bench = Bench(company)
     return server
 
 
 def serve(
-    company, port=0, launch=False, enable_codex=False, enable_models=False, view="work"
+    company, port=0, launch=False, enable_codex=False, enable_models=False, view="work",
+    *, initial_project=""
 ):
     with make_server(company, port) as server:
         server.bench.enable_codex = enable_codex
         server.bench.enable_models = enable_models
         url = f"http://127.0.0.1:{server.server_port}/#{server.bench.token}"
-        if view in ("architect", "team", "collab", "models"):
+        if initial_project:
+            server.bench.resolve(initial_project)
+            url += "/journal/" + key(initial_project)
+        elif view in ("architect", "team", "collab", "models", "journal", "review", "knowledge"):
             url += "/" + view
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:

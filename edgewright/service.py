@@ -4,12 +4,17 @@ from edgewright_mcp.config import atomic_write_json
 from edgewright_mcp.native import CliLcedaBackend, operate
 from edgewright_mcp.transaction import snapshot_fingerprint
 
+from .native_handoff import native_write_guard, note_schematic_change
 from .planning import demo, suggest, wish
 from .workflow import propose, schedule
 
 
 def request(company, action, data=None, *, owner=False):
     p = data or {}
+    if action in ("knowledge.index", "knowledge.search"):
+        from .knowledge import dispatch
+
+        return dispatch(company, action[10:], p)
     if action == "status":
         return company.status()
     if action in ("usage", "limit") and (owner or action == "usage"):
@@ -129,8 +134,10 @@ async def native(company, action, data):
         return await cli.probe()
     if action == "docs":
         return await cli.inspect(data.get("area", "api"), data.get("query", ""))
-    result = await operate(cli, company.workspace, action, **data)
+    guard = native_write_guard(company, action, data.get("patch"), data.get("expected"))
+    result = await operate(cli, company.workspace, action, **data, before_write=guard)
     if action == "snapshot":
+        note_schematic_change(company, result)
         result["sync"] = company.put(result["type"], result)
         if result["type"] == "page":
             try:
