@@ -6,6 +6,7 @@ import re
 from .catalog import clean, encode
 
 SOURCES = {
+    "protection": "保护芯片逐位号分类、六问及证据",
     "selection": "元器件选型与手册依据",
     "board": "原理图蓝图、板框或禁布区",
     "design": "功耗、射频、模拟与结构预算",
@@ -44,6 +45,10 @@ def unpack(answer):
         raise ValueError("提案需指定已知输入类型和完整 JSON 对象")
     if not proposal["value"] or len(encode(proposal)) > 180000:
         raise ValueError("提案内容为空或超出 180000 字符")
+    if proposal["source"] == "protection":
+        from .protection import validate
+
+        validate(proposal["value"])
     return {
         "advice": clean(obj["advice"], 200000),
         "proposal": {"source": proposal["source"], "value": proposal["value"]},

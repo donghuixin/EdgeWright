@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from . import protection
 from .collab import gate
 from .company import Company, invalidate, rows, tasks
 from .routing_gate import native_review_wait
@@ -57,6 +58,9 @@ def native_write_guard(company, action, patch, expected):
                 gate(db, t["id"], t["run"])
 
             sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs WHERE id LIKE 'eda-%'")}
+            missing = protection.hold(protection.report(db))
+            if missing:
+                raise ValueError(missing)
             if snapshot is None and expected and "eda-index" in sources:
                 docs = json.loads(sources["eda-index"]["body"]).get("documents", [])
                 if not any(d.get("hash") == expected for d in docs if d.get("type") == "pcb"):

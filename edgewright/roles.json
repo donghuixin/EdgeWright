@@ -15,7 +15,7 @@
     "skills": ["edgewright", "concept-sketch"],
     "tools": ["charter", "budget", "interfaces"],
     "mission": "规划首板研发范围、岗位合拆和交接，核对接口、功耗、无线、模拟链路与装配的联合预算。",
-    "check": "比较基准版本，列出全部超限项及需要的实测。"
+    "check": "比较基准版本，列出全部超限项及需要的实测。核对新增保护功能和位号预算，数量目标仅作优化参考。"
   },
   "components": {
     "title": "元器件工程师",
@@ -24,7 +24,7 @@
     "skills": ["schematic-capture", "ew-power-analog"],
     "tools": ["select_parts", "pinout", "derating"],
     "mission": "比对手册和图示引脚，审核器件边界、生命周期与替代风险。",
-    "check": "提交器件型号、引脚差异、缺失证据和降额判断。"
+    "check": "提交器件型号、引脚差异、缺失证据和降额判断。核查新增保护与现有芯片的功能重叠，标明手册版本和页节。"
   },
   "library": {
     "title": "封装工程师",
@@ -42,7 +42,7 @@
     "skills": ["schematic-capture", "ew-power-analog"],
     "tools": ["blueprint", "mating", "interfaces", "page_review"],
     "mission": "检查全部功能页、器件分部、引脚与电源域，逐针核对连接。",
-    "check": "区分静态电气检查和原生 ERC，交付问题网络及位号。"
+    "check": "区分静态电气检查和原生 ERC，交付问题网络及位号。逐位号核对新增保护芯片及配套件，说明 PG、EN、RESET、ADC 的复用条件。"
   },
   "power": {
     "title": "电源工程师",
@@ -51,7 +51,7 @@
     "skills": ["ew-power-analog", "sim-verify"],
     "tools": ["derating", "budget", "transient"],
     "mission": "从电池到负载复核续航、最坏角、有效电容和压降。",
-    "check": "给出最差工况及余量，不能用典型值代替极限。"
+    "check": "给出最差工况及余量，不能用典型值代替极限。新增保护芯片必须逐颗回答保护六问，量化含配套件的增量并分析删件后果。"
   },
   "analog": {
     "title": "模拟工程师",
@@ -150,7 +150,7 @@
     "skills": ["ew-embedded", "schematic-capture"],
     "tools": ["bom"],
     "mission": "核对 BOM、物料归并和 CPL 风险，明确缺失的库存与报价依据。",
-    "check": "给出待核物料清单和贴装方向，不能代表用户下单。"
+    "check": "给出待核物料清单和贴装方向，不能代表用户下单。保护支路计入配套件，标注报价批量、时间和估算依据。"
   },
   "manufacturing": {
     "title": "制造工程师",
@@ -177,7 +177,7 @@
     "skills": ["edgewright", "sim-verify"],
     "tools": ["audit"],
     "mission": "独立核对交付证据、超限与缺项，只给出建议。",
-    "check": "不能审核自己的交付，不能代替用户接受或批准量产。"
+    "check": "独立复核保护六问、非保护用途分类与手册或实测原文。不能审核自己的交付，不能代替用户接受或批准量产。"
   },
   "record": {
     "title": "录屏工程师",

@@ -87,6 +87,7 @@ const stateText = {
   accepted: '已接收',
 };
 const eventsText = {
+  constraint: '设计约束',
   staff: '研发分工',
   new: '加入团队',
   profile: '模型变更',
@@ -1422,9 +1423,94 @@ function projectDialog() {
     '创建并进入',
   );
 }
+function protectionDialog(id) {
+  const board = id === S.project ? S : journalData.find(b => b.id === id);
+  const p = board?.protection;
+  if (!p) throw Error('请先刷新本板的设计约束。');
+  const lines = [];
+  if (p.target) {
+    lines.push(info('下一版优化目标 · 可调整', p.target.join('～') + ' 个位号'));
+    if (Number.isInteger(p.count) && p.count > p.target[1])
+      lines.push(msg('距目标上限相差 ' + (p.count - p.target[1]) + ' 个位号。目标可达性待验证，不作为删件或放行依据。'));
+  }
+  const entries = Object.entries(p.candidates);
+  const part = ([ref, c]) => btn('protection-part', 'chip', ref + ' · ' + (c.model || '型号待核') +
+    ' · ' + (c.need || (c.kind === 'other' ? '非保护用途' : '六问已填 · 待复核')), JSON.stringify([id, ref]), 'row');
+  dialog('保护六问 · ' + (collection(S)?.boards.find(b => b.id === id)?.name || board.name),
+    (p.complete ? info(p.scope === 'native' ? '归档原理图' : '原理图蓝图',
+      p.count + ' 个独立位号 · 含 ' + p.excluded + ' 个空装或排除项') : msg('原理图缺失或不完整，暂不统计位号。')) +
+    (p.baseline != null ? info('比较基准 · ' + p.revision, p.baseline + ' 个位号') : '') +
+    lines.join('') +
+    title('新增或变更的芯片', tag(Object.keys(p.pending).length + ' 颗待补充')) +
+    (entries.length ? entries.map(part).join('') : msg('暂无待分类的新增芯片。既有设计的保护必要性仍需独立复核。')) +
+    (p.unmatched.length && id === S.project ? btn('input','file','查看完整记录','protection','outline') : '') +
+    (p.unmatched.length ? msg('当前原理图未匹配到 ' + p.unmatched.join('、')) : '') +
+    '<ol class="protection-questions">' + p.questions.map(q => '<li>' + esc(q) + '</li>').join('') + '</ol>' +
+    msg('按位号记录。手册和实测依据由工程师核验。非 U、IC 前缀的保护芯片请主动登记。') +
+    btn('protection-part', 'add', '登记保护芯片', JSON.stringify([id, '']), 'outline'), null, '', true);
+}
+async function protectionPart(id, ref) {
+  const state = await api('status', {}, true, id);
+  const previous = state.inputs.protection?.sha256 || '';
+  const parts = previous ? (await api('get', {source:'protection'}, true, id)).parts : [];
+  const match = r => r.ref.trim().toUpperCase() === ref;
+  const saved = parts.find(match), current = state.protection.candidates[ref];
+  const old = saved && (!current || current.model === saved.model) ? saved : {};
+  const box = (k, label, val, numeric = false) => field(k, label,
+    '<input name="' + k + '" required ' + (numeric ? 'type="number" min="0" step="any"' : '') +
+    ' value="' + esc(val) + '">');
+  const choice = (k, label, options, selected) => field(k, label, '<select name="' + k + '">' +
+    Object.entries(options).map(([v,t]) => opt(v,t,v === selected)).join('') + '</select>');
+  const signals = ['PG','EN','RESET','ADC'];
+  const q = state.protection.questions;
+  dialog('芯片用途与依据 · ' + (collection(S)?.boards.find(b => b.id === id)?.name || state.name),
+    '<div class="protection-grid">' + box('ref','位号',ref) + box('model','型号',current?.model || old.model) + '</div>' +
+    choice('kind','用途',current?.declared ? {protection:'保护芯片'} : {protection:'保护芯片',other:'其他功能芯片'},old.type) +
+    '<section id="otherPart">' + box('reason','说明这颗芯片的实际功能',old.reason) + '</section>' +
+    '<section id="protectPart">' + box('fault',q[0],old.fault) + box('existing',q[1],old.existing) +
+    msg(q[2]) + '<div class="protection-grid">' + signals.map(k=>box(k,k,old.reuse?.[k])).join('') + '</div>' +
+    box('removal',q[3],old.removal) + msg(q[4]) + '<div class="protection-grid">' +
+    box('area','面积增量 · mm²',old.impact?.area_mm2,true) + box('power','功耗增量 · mW',old.impact?.power_mw,true) +
+    box('cost','单板成本增量 · 元',old.impact?.cost_cny,true) + box('basis','配套件、工况与估算依据',old.impact?.basis) + '</div>' +
+    box('risks','引入的故障点及影响',old.impact?.new_faults) +
+    choice('evidence',q[5],{datasheet:'数据手册',test:'实测记录'},old.evidence?.kind) +
+    box('record','文档名称与版本或实测记录编号',old.evidence?.source) +
+    box('locator','页码、章节或测量文件位置',old.evidence?.locator) +
+    '<div id="testPart">' + box('conditions','实测工况',old.evidence?.conditions) + '</div></section>' +
+    msg('保存后，涉及该位号的复核工单及下游将重排，历史证据保留。'),
+    async d => {
+      const key = d.ref.trim().toUpperCase();
+      if (!ref && parts.some(r => r.ref.trim().toUpperCase() === key))
+        throw Error('该位号已有记录，请从列表打开。');
+      const row = {ref:key, model:d.model.trim(), type:d.kind};
+      if (d.kind === 'other') row.reason = d.reason;
+      else Object.assign(row, {fault:d.fault, existing:d.existing, removal:d.removal,
+        reuse:Object.fromEntries(signals.map(k=>[k,d[k]])),
+        impact:{area_mm2:Number(d.area),power_mw:Number(d.power),cost_cny:Number(d.cost),basis:d.basis,new_faults:d.risks},
+        evidence:{kind:d.evidence,source:d.record,locator:d.locator,conditions:d.conditions}});
+      const result = await api('put', {source:'protection', previous, value:{parts:[...parts.filter(r=>!match(r)),row]}}, false, id);
+      await refresh();
+      notify(key + ' 已保存 · 重排 ' + result.invalidated.length + ' 张工单');
+    }, '保存记录', true);
+  const f = $('dialogForm').elements;
+  f.ref.readOnly = Boolean(ref);
+  f.model.readOnly = Boolean(current?.model);
+  const visible = (name, on) => {
+    $(name).hidden = !on;
+    $(name).querySelectorAll('input,select').forEach(el => el.disabled = !on);
+  };
+  f.kind.onchange = f.evidence.onchange = () => {
+    const active = f.kind.value === 'protection';
+    visible('otherPart', !active);
+    visible('protectPart', active);
+    visible('testPart', active && f.evidence.value === 'test');
+  };
+  f.kind.onchange();
+}
 function showInputs() {
   dialog(
     '设计输入',
+    (S.protection ? btn('protection','shield','保护六问与位号统计',S.project,'outline') : '') +
     Object.entries(S.inputs)
       .map(
         ([k, v]) =>
@@ -1903,6 +1989,12 @@ async function operate(op, v) {
     case 'put':
       await editInput(v);
       break;
+    case 'protection':
+      protectionDialog(v);
+      break;
+    case 'protection-part':
+      await protectionPart(...JSON.parse(v));
+      break;
     case 'archive':
       dialog(
         '工程文档 · ' + archived().length,
@@ -2271,7 +2363,7 @@ async function boardLog(b, active) {
   const runs = activity.runs.map(x => ({ ...x, at: x.ended || x.started, title: byId[x.task]?.title,
     writer: name(byId[x.task]?.agent), body: x.error || (x.ended ? '已归档' : '执行中') }));
   const events = activity.events.map(x => ({ ...x, title: eventsText[x.kind] || ({running:'开始执行',done:'提交结果',answer:'研判答复'})[x.kind] || x.kind, body:x.note,writer:name(x.agent) }));
-  return { ...b, tasks, messages: chat, runs, events, records: archive.records || [], issues: archive.issues || [],
+  return { ...b, protection:s.protection, tasks, messages: chat, runs, events, records: archive.records || [], issues: archive.issues || [],
     filesRoot: archive.filesRoot, provenance: archive.provenance, titles: byId };
 }
 
@@ -2362,12 +2454,18 @@ function drawJournal() {
     return n || !['issues','records'].includes(key) ? btn('journal-tab','',label + ' ' + n,key,tab === key ? 'selected':'') : '';
   }).join('');
   const provenance = journalData.find(x => x.provenance)?.provenance;
+  const constraints = journalData.filter(b => (!scope || scope === b.id) && b.protection &&
+    (b.protection.target || Object.keys(b.protection.pending).length)).map(b => {
+    const p = b.protection, pending = Object.keys(p.pending).length;
+    const text = pending ? pending + ' 颗待补充' : (p.count ?? '待核') + ' 位号 · 目标 ' + p.target.join('～');
+    return btn('protection', 'shield', b.name + ' · 保护六问 · ' + text, b.id, 'outline');
+  }).join('');
   const oldScroll = $('jrRows')?.scrollTop || 0;
   const preserve = $('ewJournal')?.dataset.tab === tab + scope;
   const editing = document.activeElement?.id === 'jrSearch';
   root.innerHTML = `<section id="ewJournal" data-tab="${esc(tab + scope)}">
     <div class="jr-head"><div><small>开发记录</small><h1>${esc(group?.title || S.name)}</h1></div>
-    <div class="jr-tools">${btn('journal-reload','refresh','刷新','','outline')}${btn('journal-export','download','导出记录','','outline')}</div></div>
+    <div class="jr-tools">${constraints}${btn('journal-reload','refresh','刷新','','outline')}${btn('journal-export','download','导出记录','','outline')}</div></div>
     <div class="jr-scopes"><div>${buttons.join('')}</div>
     <span>${entries.filter(t => t.state === 'done').length} / ${entries.length} 已交付 · ${entries.filter(t => t.decision === 'accepted').length} 已签收${issueCount ? ' · <b>' + issueCount + ' 张检查未通过</b>' : ''}</span></div>
     <div class="jr-panel"><div class="jr-tabs">${tabs}<div class="spacer"></div><input id="jrSearch" type="search" aria-label="搜索开发记录" placeholder="搜工单号、工程师、网络或文件" value="${esc(query)}"></div>

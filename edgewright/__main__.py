@@ -162,6 +162,8 @@ def parser():
     p.add_argument("source")
     p.add_argument("path")
     command("get", "输出当前输入").add_argument("source")
+    p = command("protection", "查看保护六问和本板位号统计")
+    p.add_argument("--target", nargs=2, type=int, metavar=("MIN", "MAX"), help="设置本板下一版位号优化目标")
     p = command("claim", "宿主领取一份研判任务")
     p.add_argument("--task", type=int)
     p.add_argument("--lease", type=int, default=900)
@@ -262,6 +264,8 @@ def dispatch(a):
     if cmd == "wish" and a.preview:
         return {"roles": a.roles or suggest(a.text)}
     c = Company(getattr(a, "workspace", "."))
+    if cmd == "protection":
+        return c.protection_review(a.target)
     if cmd == "watch":
         from .runner import watch
 

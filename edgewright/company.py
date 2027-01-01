@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import __version__, models, usage
+from . import __version__, models, protection, usage
 from .catalog import ACTIONS, ROLES, clean, digest, encode, find_role, key, skills_for
 from .routing_gate import routing_wait
 
@@ -106,9 +106,13 @@ def blocked(t, graph, agents, sources, *, route_wait=""):
     return ""
 
 
-def route_hold(db, task, graph, sources):
+def route_hold(db, task, graph, sources, summary=None):
     from .collab import gate
 
+    if task["action"] == "route":
+        missing = protection.hold(summary or protection.report(db))
+        if missing:
+            return missing
     return routing_wait(
         task, graph, sources, verify=lambda t: gate(db, t["id"], t["run"])
     )
@@ -298,12 +302,16 @@ class Company:
         key(source)
         if not isinstance(value, dict):
             raise ValueError("工程输入必须是 JSON 对象")
+        if source == "protection":
+            after = protection.validate(value)
         sha = digest(value)
         old = db.execute("SELECT * FROM inputs WHERE id=?", (source,)).fetchone()
         if old and source.startswith("rd-spec-") and old["sha256"] != sha:
             raise ValueError("总架构师分工快照为只读，请重新规划")
         if old and old["sha256"] == sha:
             return {"revision": old["revision"], "invalidated": []}
+        if old and (source == "board" or source.startswith("eda-")):
+            protection.baseline(db)
         current = db.execute("SELECT value FROM meta WHERE id='rd_plan'").fetchone()
         if current:
             rd = json.loads(current["value"])
@@ -315,21 +323,44 @@ class Company:
                 db.execute("UPDATE meta SET value=? WHERE id='rd_plan'", (encode(rd),))
                 event(db, "stale", "研发需求、层数或分工范围变化，请总架构师重新规划")
         version = old["revision"] + 1 if old else 1
-        affected = invalidate(
-            db,
-            {t["id"] for t in tasks(db).values() if t["source"] == source},
-            f"{source} v{version}",
-        )
+        graph = tasks(db)
+        affected_ids = {t["id"] for t in graph.values() if t["source"] == source}
+        if source == "protection":
+            before = protection.validate(json.loads(old["body"])) if old else {}
+            changed = {r for r in before.keys() | after.keys() if before.get(r) != after.get(r)}
+            _, _, declared, pages, _ = protection.inventory(db)
+            for ref in declared.intersection(after):
+                if after[ref]["type"] != "protection":
+                    raise ValueError(f"{ref} 已声明为保护芯片，必须回答六问")
+            touched = {key for ref in changed for key in pages.get(ref, [])}
+            affected_ids.update(t["id"] for t in graph.values() if t["source"] in touched
+                                and t["action"] in ("blueprint", "page_review"))
+        affected = invalidate(db, affected_ids, f"{source} v{version}")
         db.execute(
             "INSERT OR REPLACE INTO inputs VALUES(?,?,?,?)",
             (source, encode(value), sha, version),
         )
+        if source in ("board", "eda-index"):
+            protection.baseline(db)
         event(db, "input", f"{source} v{version} · {sha[:10]}")
         return {"revision": version, "invalidated": affected}
 
-    def put(self, source, value):
+    def put(self, source, value, *, previous=None):
         with self.db() as db:
+            if previous is not None:
+                row = db.execute("SELECT sha256 FROM inputs WHERE id=?", (source,)).fetchone()
+                if (row[0] if row else "") != previous:
+                    raise ValueError("设计输入已变化，请刷新后重新核对")
             return self._put(db, source, value)
+
+    def protection_review(self, target=None):
+        with self.db() as db:
+            if target is not None:
+                prior = protection.settings(db).get("target")
+                protection.baseline(db, target=target)
+                if prior != list(target):
+                    event(db, "constraint", f"下一版原理图优化目标 {target[0]}～{target[1]} 个位号 · 仅作建议")
+            return protection.report(db)
 
     def get(self, source):
         with self.db() as db:
@@ -395,13 +426,16 @@ class Company:
             ):
                 for row in rows(db, "SELECT id,body FROM inputs WHERE id LIKE 'eda-%'"):
                     sources[row["id"]].update(body=row["body"])
+            summary = protection.report(db)
             for t in graph.values():
-                route_wait = route_hold(db, t, graph, sources) if t.get("active", True) else ""
+                route_wait = route_hold(db, t, graph, sources, summary) if t.get("active", True) else ""
                 t["waiting"] = blocked(t, graph, agents, sources, route_wait=route_wait)
                 if route_wait and t["state"] in ("queued", "done"):
                     t["route_waiting"] = route_wait
             meta = dict(db.execute("SELECT * FROM meta"))
+            meta.pop(protection.META, None)
             return dict(
+                protection=summary,
                 rd_plan=json.loads(meta.pop("rd_plan", "null")),
                 name=self.workspace.name,
                 owner="用户",
@@ -490,6 +524,7 @@ class Company:
                 return {"invalidated": invalidate(db, {task}, note)}
             if decision != "accept":
                 raise ValueError("无效的决策")
+            summary = None
             if t["action"] == "route":
                 sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
                 reason = route_hold(db, t, graph, sources)
@@ -502,6 +537,11 @@ class Company:
                     continue
                 seen.add(i)
                 dep = graph[i]
+                if dep["action"] in ("page_review", "blueprint", "audit"):
+                    summary = summary or protection.report(db)
+                    missing = protection.hold(summary, None if dep["action"] == "audit" else dep["source"])
+                    if missing:
+                        raise ValueError(missing)
                 if (
                     not dep.get("active", True)
                     or dep["state"] != "done"
@@ -599,6 +639,18 @@ class Company:
                         skills=skills_for(spec),
                         upstream=[self._evidence(db, graph[p]) for p in t["deps"]],
                     )
+                    if spec["team"] != "内容" and t["action"] in ("consult", "page_review", "blueprint", "audit"):
+                        summary = protection.report(db)
+                        packet["protection_review"] = protection.brief(summary)
+                        current_parts = protection.read(db, "protection").get("parts", [])
+                        if current_parts:
+                            packet["protection_review"]["parts"] = [
+                                p for p in current_parts if t["action"] in ("audit", "consult")
+                                or t["source"] in summary["candidates"].get(p["ref"].strip().upper(), {}).get("sources", [])
+                            ]
+                        if t["action"] != "consult":
+                            packet["protection_review"]["hold"] = protection.hold(
+                                summary, None if t["action"] == "audit" else t["source"])
                     if chosen != "local":
                         packet["conversation"] = collab.context(db, t)
                         collab.agent_space(self, agent["id"])
@@ -752,6 +804,13 @@ class Company:
             folder = self.root / "runs" / run
             packet = read_verified(folder / "packet.json", r["packet_sha"])
             graph = tasks(db)
+            if not advisory and packet.get("protection_review"):
+                review = packet["protection_review"]
+                if review["hold"]:
+                    result["verdict"] = "block"
+                    result["summary"] = review["hold"] + " · " + result["summary"]
+                if review.get("parts") or review["hold"]:
+                    result["data"]["protection_review"] = review
             if packet["task"]["action"] == "route":
                 sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
                 reason = route_hold(db, graph[r["task"]], graph, sources)

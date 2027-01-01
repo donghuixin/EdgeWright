@@ -1701,6 +1701,14 @@ pre {
   display: flex; align-items: center; gap: 8px;
 }
 .jr-head, .jr-scopes, .jr-files > div { justify-content: space-between; }
+.jr-head, .jr-head .jr-tools { flex-wrap: wrap; }
+.jr-head .jr-tools { min-width: 0; }
+.jr-head [data-op="protection"] { white-space: normal; text-align: left; height: auto; padding-block: 7px; color: var(--brand); }
+.protection-questions { padding-left: 22px; font-size: 15px; line-height: 1.9; }
+.dialogbody [data-op="protection-part"] { white-space: normal; overflow-wrap: anywhere; padding-block: 6px; }
+.protection-grid { display: grid; gap: 0 14px; grid-template-columns: repeat(auto-fit, minmax(min(235px,100%),1fr)); }
+#protectPart .quiet { margin: 6px 0; }
+#protectPart .field > span { font-size: 14px; line-height: 1.55; }
 .jr-scopes { flex-wrap: wrap; color: var(--soft); font-size: 14px; }
 .jr-scopes b { color: var(--red); }
 .jr-scopes > div { flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
