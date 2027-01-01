@@ -90,7 +90,9 @@ class RoutingGateTests(unittest.TestCase):
     def test_workbench_copper_patches_cannot_bypass_review(self):
         board = self.pcb()
         pcb = dict(expected=board["hash"], patch={"add_tracks": [{"net": "GND"}]})
-        with patch("edgewright.service.operate", new_callable=AsyncMock) as run:
+        # The backend constructor resolves the native executable before operate runs.
+        with (patch("edgewright.service.CliLcedaBackend", autospec=True),
+              patch("edgewright.service.operate", new_callable=AsyncMock) as run):
             with self.assertRaisesRegex(ValueError, "缺少同版嘉立创工程归档"):
                 asyncio.run(native(self.team, "pcb", pcb))
             run.assert_not_called()
@@ -150,7 +152,8 @@ class RoutingGateTests(unittest.TestCase):
         saved = self.team.get(page["key"])
         params = {"session": "test"}
         new = dict(saved, snapshot_hash="manually-modified")
-        with (patch("edgewright.service.operate", AsyncMock(side_effect=[saved, new])),
+        with (patch("edgewright.service.CliLcedaBackend", autospec=True),
+              patch("edgewright.service.operate", AsyncMock(side_effect=[saved, new])),
               patch("edgewright.service.render_page", AsyncMock(return_value="Page"))):
             asyncio.run(native(self.team, "snapshot", params))
             self.assertFalse(self.team.get("eda-index").get("schematic_changed"))
