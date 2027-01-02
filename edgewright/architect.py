@@ -172,7 +172,7 @@ def _features(text, data):
         r"LPDDR|DDR[2-6]?|PCI[- ]?e|MIPI|HDMI|USB\s*3|千兆|SerDes|高速|BGA|HDI|盲埋孔|阻抗控制|等长|差分对|i\.?mx\s*8"
     ):
         features.append("高速、密集封装或关键互连，需要独立布线复核。")
-    if has(r"刚柔|软硬结合|多板|跨板"):
+    if has(r"刚柔|软硬结合|多板|跨板|双板|板对板"):
         features.append("存在跨板或刚柔结合约束。")
     heavy = (
         n >= 6 or count >= 150 or any("独立布线" in x or "跨板" in x for x in features)
@@ -200,6 +200,8 @@ def _features(text, data):
         roles.add("rf")
     if has(r"开孔|连接器|插座|J\d+\b|位移|移位"):
         roles.update(("mechanical", "assembly", "layout"))
+    if has(r"FPC|排线|转接板|跨板|双板|对插|板对板") or "mating" in data:
+        roles.update(("flex", "mechanical", "assembly"))
     if has(r"电源|供电|电池|充电|i\.?mx\s*8|算力卡"):
         roles.add("power")
     if has(r"不(?:用|需要|做).{0,3}(?:视频|录屏|剪辑)") or not has(r"视频|录屏|剪辑"):
@@ -267,7 +269,8 @@ def _team(db, groups, level, mode):
     roster = rows(db, "SELECT * FROM agents ORDER BY rowid")
     existing = catalog(db)
     workload = Counter(
-        r["agent"] for r in tasks(db).values() if r["state"] in ("queued", "running")
+        r["agent"] for r in tasks(db).values()
+        if r.get("active", True) and r["state"] in ("queued", "running")
     )
     active = _current(db)
     incumbents = {g["agent"] for g in active.get("groups", [])}
@@ -381,7 +384,12 @@ def _jobs(people, text, data, focus, level, layers):
         return index
 
     def local_inputs(*roles):
-        return [i for r in roles for i in by_role.get(r, []) if not jobs[i]["waiting"]]
+        return [i for r in roles for i in by_role.get(r, [])
+                if jobs[i]["action"] not in ("consult", "select_parts")]
+
+    def handoffs(*roles):
+        # Engineering opinions remain evidence even when they need a model.
+        return [i for r in roles for i in by_role.get(r, [])]
 
     def advisory(role, deps=()):
         return add(role, "consult", "charter", deps, title=PROMPTS[role])
@@ -393,6 +401,8 @@ def _jobs(people, text, data, focus, level, layers):
     add("architect", "charter")
     if "product" in people_by_role:
         add("product", "requirements", "charter")
+    if "test" in people_by_role and "product" in by_role and focus == "研发打样":
+        add("test", "testplan", after=handoffs("product"), title="需求验证草案 · 待补判据与工况")
     if focus != "元器件选型" and "design" in data:
         add("architect", "budget")
         if "rf" in people_by_role and "link" in data["design"].get(
@@ -458,7 +468,7 @@ def _jobs(people, text, data, focus, level, layers):
                 schematic_checks.append(check)
         cover(
             "schematic",
-            local_inputs("components", "library", "power", "rf", "analog", "embedded"),
+            handoffs("components", "library", "power", "rf", "analog", "embedded", "flex"),
         )
     placement = fit = None
     native_placements = []
@@ -478,7 +488,7 @@ def _jobs(people, text, data, focus, level, layers):
             placement = add("layout", "place", after=inputs)
             fit = add("mechanical", "fit", after=[placement])
         if "layout" not in by_role:
-            deps = [i for r in ("schematic", "mechanical") for i in by_role.get(r, [])]
+            deps = handoffs("schematic", "mechanical", "library", "flex", "rf")
             advisory("layout", deps)
         if layers > 2 or level == "复杂":
             gaps.append(
@@ -494,19 +504,19 @@ def _jobs(people, text, data, focus, level, layers):
         ):
             add("routing", "route", after=[*schematic_checks, *physical, corridor])
         else:
-            advisory("routing", [*by_role.get("layout", []), corridor])
+            advisory("routing", [*handoffs("layout", "schematic", "flex"), corridor])
             if "group_route" in bus:
                 gaps.append("正式布线需要本板原理图复核及可核验的布局交付。")
     if "assembly" in people_by_role and "assembly" in data:
         add("assembly", "alignment")
-    cover("assembly", local_inputs("mechanical", "layout"))
-    cover("simulation", local_inputs("analog", "power", "routing"))
+    cover("assembly", handoffs("mechanical", "layout", "flex"))
+    cover("simulation", handoffs("analog", "power"))
     if "firmware" in people_by_role and "mcu" in data:
         add("firmware", "firmware", after=by_role["embedded"])
-    cover("firmware", local_inputs("embedded", "schematic"))
+    cover("firmware", handoffs("embedded", "schematic"))
     if "sourcing" in people_by_role and "smt" in data:
         add("sourcing", "bom", after=local_inputs("components", "library"))
-    cover("sourcing", by_role.get("components", []))
+    cover("sourcing", handoffs("components", "library"))
     if "manufacturing" in people_by_role:
         if "fab" in data:
             add(
@@ -516,7 +526,7 @@ def _jobs(people, text, data, focus, level, layers):
             )
             gaps.append("制板预检使用独立 fab 输入，请比对实际布线版本及制造资料。")
         cover(
-            "manufacturing", [*by_role.get("routing", []), *by_role.get("sourcing", [])]
+            "manufacturing", handoffs("layout", "routing", "sourcing", "assembly")
         )
     if focus == "研发打样":
         if not bounds and not any(d.get("type") == "pcb" for d in data.values()):
@@ -527,7 +537,7 @@ def _jobs(people, text, data, focus, level, layers):
             "首板放行前核对全页 ERC、全板 DRC、飞线、物料及贴装文件与同版工程。"
         )
     if "test" in people_by_role:
-        add("test", "testplan", after=range(len(jobs)))
+        add("test", "testplan", after=range(len(jobs)), title="汇总验证矩阵 · 核对全部交付与待测项")
     add("review", "audit", after=range(len(jobs)))
     if "record" in people_by_role:
         i = add(
@@ -547,7 +557,7 @@ def _jobs(people, text, data, focus, level, layers):
 
 
 def _job_key(job):
-    return job["role"], job["action"], job["source"]
+    return job["role"], job["action"], job["source"], job["title"] if job["action"] == "testplan" else ""
 
 
 def _matching_jobs(db, current, proposed):
@@ -558,16 +568,14 @@ def _matching_jobs(db, current, proposed):
     if row:
         previous = json.loads(row["body"])["jobs"]
 
-        def route_dependencies(jobs):
-            return {
-                _job_key(j): Counter(_job_key(jobs[i]) for i in j["after"])
-                for j in jobs if j["action"] == "route"
-            }
+        def dependencies(jobs):
+            # A change to any handoff is material, including the two test stages.
+            return Counter(
+                (_job_key(j), tuple(sorted(_job_key(jobs[i]) for i in j["after"])))
+                for j in jobs
+            )
 
-        if (
-            Counter(map(_job_key, previous)) == Counter(map(_job_key, proposed))
-            and route_dependencies(previous) == route_dependencies(proposed)
-        ):
+        if dependencies(previous) == dependencies(proposed):
             return previous
     return None
 

@@ -91,6 +91,7 @@ const eventsText = {
   staff: '研发分工',
   new: '加入团队',
   profile: '模型变更',
+  'project-progress': '项目状态',
   adopt: '采用提案',
   plan: '排程',
   input: '输入修订',
@@ -109,9 +110,17 @@ const eventsText = {
 };
 const currentJob = (t) => t.state !== 'superseded' && t.active !== false;
 const state = (t) => t.decision || t.verdict || t.state;
-const status = (t) => t.route_waiting && currentJob(t)
-  ? tag('布线未放行', 'review')
-  : tag(stateText[state(t)], state(t));
+function needsRevision(t, projectId, group = collection(S)) {
+  const outcome = group?.progress?.review_outcomes?.[projectId]?.[t.id];
+  return t.state === 'done' && t.verdict === 'review' && !t.decision &&
+    outcome?.outcome === 'revise' && outcome.run === t.run;
+}
+function status(t, projectId = S.project) {
+  if (t.historical) return tag('历史已隔离', 'muted');
+  if (t.route_waiting && currentJob(t)) return tag(t.action === 'place' ? '布局未放行' : '布线未放行', 'review');
+  if (needsRevision(t, projectId)) return tag('需修订', 'review');
+  return tag(stateText[state(t)], state(t));
+}
 const roleIcon = (r) =>
   ({
     architect: 'architect',
@@ -211,6 +220,7 @@ function modelHint(m) {
   return '在研判工单中逐次确认调用。绑定本身不产生请求。';
 }
 const taskHint = (t) => {
+  if (t.historical) return '历史排队已隔离，保留原始记录。需要复查时请用本版资料另派。';
   if (!currentJob(t)) return '已由后续方案替代';
   if (t.action !== 'consult') return '就绪';
   const m = binding(t.agent);
@@ -272,7 +282,7 @@ function viewTabs() {
     )
     .filter(Boolean);
 }
-const rows = () => S.tasks.filter((t) => !agentFilter || t.agent === agentFilter);
+const rows = () => currentJobs().filter((t) => !agentFilter || t.agent === agentFilter);
 const jobsDone = () => currentJobs().filter((t) => t.state === 'done').length;
 const currentJobs = () => S.tasks.filter(currentJob);
 
@@ -366,6 +376,7 @@ function resetProject(id) {
   board.load(null);
 }
 async function refresh(skip = false) {
+  if (skip && mode === 'director') return renderDirector();
   const old = project;
   const s = await api('status', {}, true);
   if (project !== old) return;
@@ -373,12 +384,23 @@ async function refresh(skip = false) {
     skip &&
     S &&
     s.events[0]?.id === S.events[0]?.id &&
+    journalVersion(s) === journalVersion(S) &&
+    s.meta.studio_collection === S.meta.studio_collection &&
     s.projects.join() === S.projects.join() &&
     s.models_error === S.models_error &&
     s.knowledge_enabled === S.knowledge_enabled &&
     JSON.stringify(s.models) === JSON.stringify(S.models)
-  )
+  ) {
+    // A sibling board can receive a result without an event on this board.
+    if (mode === 'journal' && journalData.length > 1) {
+      const active = S, seq = journalSeq;
+      const others = journalData.filter(b => b.id !== s.project);
+      const checks = await Promise.all(others.map(b => api('status', {}, true, b.id)));
+      if (mode === 'journal' && active === S && seq === journalSeq &&
+          checks.some((other,i) => journalVersion(other) !== others[i].version)) await loadJournal();
+    }
     return;
+  }
   S = s;
   if (!sources().includes(source)) source = sources()[0] || '';
   if (!source && s.tasks.length) showFlow = true;
@@ -387,6 +409,67 @@ async function refresh(skip = false) {
   if (mode === 'work') await loadBoard();
 }
 let knowledgeModule, knowledgeDest;
+let directorState, directorSeq = 0;
+async function renderDirector() {
+  const seq = ++directorSeq;
+  const d = await api('director.status', {}, true, '');
+  if (seq !== directorSeq || mode !== 'director') return;
+  directorState = d;
+  const pane = $('other');
+  const top = pane.querySelector('.dir') ? pane.scrollTop : 0;
+  const heading = '<div class="dir-label">总架构师　/　跨项目只读评审</div>';
+  if (d.state==='empty') {
+    pane.innerHTML = '<div class="room dir">'+heading+'<h1>自主调度</h1>'+
+      msg('暂无已授权计划。在本机导入项目清单并启动常驻进程后，这里会显示分派、交接和模型用量。')+
+      '<pre>python -m edgewright.director --help</pre></div>';
+    return;
+  }
+  const now = Date.now()/1000;
+  const terminal = ['stopped','expired','exhausted','finished'].includes(d.state);
+  const stale = d.heartbeat && now-d.heartbeat>30 && !terminal;
+  const label = {armed:'等待启动',active:'调度中',paused:'已暂停',stopped:'已结束',expired:'已到期',exhausted:'次数用完',waiting:'等待补充',finished:'研判结束'}[d.state];
+  const jobs = [...d.jobs].sort((a,b)=>a.rank-b.rank);
+  const done = jobs.filter(j=>j.state==='done').length;
+  const running = jobs.filter(j=>j.state==='running').length;
+  const issues = d.issues.filter(i=>i.kind!=='team');
+  const team = d.issues.filter(i=>i.kind==='team');
+  const count = issues.filter(i=>!i.answer).length;
+  const tokens = jobs.reduce((sum,j)=>sum+(j.tokens||0),0);
+  const projects = new Set(jobs.map(j=>j.project)).size;
+  const returned = jobs.filter(j=>j.verdict==='block').length;
+  $('status').innerHTML = '<span class="online">'+esc(label)+'</span><span>'+projects+' 个项目</span>'+
+    '<span>'+done+' / '+jobs.length+' 已交付</span><span class="amber">'+returned+' 单建议退修</span>'+
+    '<div class="spacer"></div><span>最近心跳　'+esc(journalStamp(d.heartbeat)||'待启动')+'</span>';
+  const action = d.state==='paused'?'resume':'pause';
+  const controls = terminal ? '' : btn('director-action','',action==='pause'?'暂停派工':'恢复派工',action,'outline')+
+    btn('director-action','','结束本轮','stop','quiet-btn');
+  const metric = (key,value,hint)=>'<div><small>'+esc(key)+'</small><strong>'+esc(value)+'</strong><small>'+esc(hint)+'</small></div>';
+  const topicRow = (i) => '<article><div>'+tag({goal:'设计目标',physical:'实物证据',authorization:'授权',team:'团队'}[i.kind])+
+    ' '+esc(i.question)+'<small>涉及 '+esc(i.jobs.join('、'))+'</small>'+(i.answer?msg(i.answer):'')+'</div>'+
+    (i.kind==='team'?'':i.answer?tag('已记录'):btn('director-answer','','补充',i.id,'outline'))+'</article>';
+  const rows = jobs.map(j=>{
+    const label = j.state==='done' ? (j.verdict==='block'?'建议退修':'已交付') :
+      ({running:'研判中',pending:terminal?'未执行':'待分派',failed:'需复查'}[j.state]);
+    const desc = j.reason || (j.state==='done'?j.summary:j.after.length?'前置 '+j.after.join('、'):'无前置');
+    return '<article class="dir-row"><b>'+esc(j.id)+'</b><div><strong>'+esc(j.title)+'</strong><small>'+esc(desc||'')+'</small></div>'+
+      '<div>'+esc(dutyLabel(j.role))+'<small>'+esc(j.project)+'</small></div>'+
+      tag(label,j.verdict==='block'?'review':j.state==='failed'?'failed':j.state==='done'?'done':j.state==='running'?'running':'')+
+      (j.task?btn('director-job','','#'+j.task,j.id,'outline'):'<span>—</span>')+'</article>';
+  }).join('');
+  pane.innerHTML = '<div class="room dir">'+heading+'<div class="dir-head"><h1>'+esc(d.name)+'</h1>'+
+    tag(stale?'心跳中断':label,stale?'failed':terminal?'muted':'running')+'<div class="spacer"></div>'+controls+'</div>'+
+    '<div class="dir-metrics">'+metric('评审交付',done+' / '+jobs.length,running+' 单研判中 · 并行上限 '+d.parallel)+
+    metric('Codex CLI',d.spent+' / '+d.limit+' 次',tokens?'已报告 '+tokens.toLocaleString()+' tokens':'含失败与在途调用')+
+    metric('剩余时间',terminal?'本轮结束':(d.deadline?Math.max(0,Math.ceil((d.deadline-now)/60)):d.minutes)+' 分钟',d.deadline?'截止 '+journalStamp(d.deadline):'随进程开始计时')+
+    metric('待你确认',count+' 项','团队自行跟进 '+team.length+' 项')+'</div>'+
+    '<p class="dir-note">'+esc(d.scope)+'</p>'+
+    '<div class="dir-grid"><section><h2>工单进度</h2><div class="dir-list">'+rows+'</div></section>'+
+    '<aside><h2>需要你确认</h2><div class="dir-list">'+(issues.map(topicRow).join('')||msg('暂无需要你决定的事项'))+
+    '</div><h2>团队跟进</h2><div class="dir-list">'+(team.map(topicRow).join('')||msg('暂无共同问题'))+
+    '</div><h2>最近调度</h2><div class="dir-list">'+d.log.slice(-10).reverse().map(x=>'<article><div>'+esc(x.message)+'<small>'+esc(journalStamp(x.at))+'</small></div></article>').join('')+
+    '</div></aside></div></div>';
+  pane.scrollTop = top;
+}
 async function renderKnowledge() {
   const target = project, active = S;
   knowledgeModule ??= await import('./knowledge.js');
@@ -427,6 +510,7 @@ function render() {
   $('workspace').hidden = mode !== 'work';
   $('other').hidden = mode === 'work';
   const demo = { solo: '单人示例', pair: '双人示例', full: '全阵容示例' }[S.meta.demo];
+  const progress = collection(S)?.progress;
   document.title = S.name + ' · EdgeWright';
   $('project').innerHTML =
     ic('folder') + `<strong>${esc(S.name)}</strong>` + (demo ? tag(demo) : '') + ic('down', 14);
@@ -435,6 +519,7 @@ function render() {
       ['work', 'board', '设计工作台'],
       ...(S.review_enabled ? [['review','layers','设计产物']] : []),
       ['journal', 'history', '工单与记录'],
+      ['director', 'architect', '自主调度'],
       ['team', 'team', '工程团队'],
       ...(S.knowledge_enabled ? [['knowledge', 'search', '工程知识库']] : []),
       ['eda', 'terminal', '嘉立创 EDA'],
@@ -443,10 +528,20 @@ function render() {
       .join('') + btn('models', 'chip', '模型接入', '', 'model-entry');
   $('topline').innerHTML =
     `<div class="bread">${ic('layers')}<b>${mode === 'team' ? '岗位与成员' : mode === 'eda' ? '原生编辑器' : '工程空间'}</b>${ic('right', 12)}<span>${esc(S.name)}</span></div>` +
-    `<div class="spacer"></div>${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'quiet-btn')}${btn('wish', 'wand', '输入需求', '', 'quiet-btn')}${btn('plan', 'layers', '排程', '', 'quiet-btn')}${btn('assign', 'add', '派工', '', 'outline')}${btn('run', 'play', '运行就绪工单', '', 'primary')}`;
+    `<div class="spacer"></div>${btn('architect', 'architect', '总架构师', '', 'arch-entry')}${btn('collab', 'team', '协作中心', '', 'quiet-btn')}${btn('wish', 'wand', '输入需求', '', 'quiet-btn')}${btn('plan', 'layers', '排程', '', 'quiet-btn')}${btn('assign', 'add', '派工', '', 'outline')}${btn('run', 'play', '运行本地检查', '', 'primary')}`;
+  const banner = $('project-progress');
+  banner.textContent = typeof progress?.summary === 'string' && progress.summary.trim()
+    ? progress.summary.trim() : progress?.state === 'paused' ? '开发暂停' : '';
+  banner.hidden = mode === 'director' || !banner.textContent;
+  if (!banner.hidden && progress?.recordQuery) {
+    if (Number.isFinite(progress.checkedAt)) banner.append(' · 成果更新 ' + journalStamp(progress.checkedAt));
+    banner.insertAdjacentHTML('beforeend', btn('journal-latest', 'layers', '查看本轮成果', '', 'outline'));
+  }
+  document.body.classList.toggle('with-project-progress', !banner.hidden);
   const done = jobsDone();
+  const boardLabel = collection(S)?.boards.find(b => b.id === S.project)?.name;
   $('status').innerHTML =
-    `<span class="online"><i></i>本地项目</span><span>${ic('team', 14)} ${S.agents.length} 名成员</span><span>${ic('ok', 14)} ${done} / ${currentJobs().length} 已交付</span>
+    `<span class="online"><i></i>本地项目</span><span>${ic('team', 14)} ${S.agents.length} 名成员</span><span>${ic('ok', 14)} ${boardLabel ? esc(boardLabel) + ' · ' : ''}${done} / ${currentJobs().length} 已交付</span>
     <span class="${issues().length ? 'amber' : ''}">${ic('issue', 14)} ${issues().length} 张异常工单</span><div class="spacer"></div>
     <span class="mono" id="gridSize"></span>${btn('mode', 'terminal', cli.probe ? 'CLI 已连接' : S.editor.installed ? 'CLI 本机可用' : 'CLI 未配置', 'eda')}<span class="mono">v${esc(S.version)}</span>`;
   if (mode === 'work') {
@@ -459,6 +554,7 @@ function render() {
   if (mode === 'team') renderTeam();
   if (mode === 'eda') renderEDA();
   if (mode === 'journal') loadJournal().catch(failure);
+  if (mode === 'director') renderDirector().catch(failure);
   if (mode === 'review') renderReview().catch(failure);
   if (mode === 'knowledge') renderKnowledge().catch(failure);
 }
@@ -613,22 +709,24 @@ function renderInspector() {
     $('inspector').innerHTML =
       title('工序概览') +
       '<div class="section">' +
-      info('当前工单', currentJobs().length) +
+      info('有效工单', currentJobs().length) +
+      info('可运行本地检查', S.handoffs?.ready.local.length ?? '—') +
       info('已交付', jobsDone()) +
       info('异常工单', issues().length) +
       info(
-        '待模型领取',
-        currentJobs().filter((t) => t.action === 'consult' && t.state === 'queued' && !t.waiting).length,
+        '待宿主 / 绑定模型',
+        S.handoffs ? S.handoffs.ready.host.length + ' / ' + S.handoffs.ready.bound.length : '—',
       ) +
       info('需补充输入', currentJobs().filter((t) => t.waiting.startsWith('待输入')).length) +
       '</div>' +
       title('优先处理') +
       '<div class="section">' +
       currentJobs()
-        .filter((t) => t.state === 'failed' || t.verdict === 'block' || t.waiting.startsWith('待输入'))
+        .filter((t) => t.state === 'failed' || t.verdict === 'block' || t.needs_revision || t.waiting.startsWith('待输入'))
         .map((t) => btn('task', 'issue', '#' + t.id + ' ' + t.title, t.id, 'row'))
         .join('') +
-      msg('分支可并行执行，汇合前检查上游证据。提交修改会重新排队受影响的工单。') +
+      btn('journal-handoffs','team','查看交接与等待原因','','outline') +
+      msg('本地检查不会启动模型。未就绪的分支单独等待。') +
       '</div>' +
       title('项目输入') +
       '<div class="section">' +
@@ -1311,7 +1409,8 @@ function assign(id = '') {
         .join('');
     const m = binding($('assignee').value);
     $('assignmentProfile').innerHTML =
-      v === 'consult' ? info('研判接入', modelName(m)) + msg(modelHint(m)) : selectedSolver(v);
+      v === 'consult' ? info('研判接入', modelName(m)) + msg(modelHint(m)) +
+        msg('工程研判请绑定本版输入或前置工单。只填写题面时，接手人无法核对工程版本。') : selectedSolver(v);
     setDependencies(v);
     $('taskTitle').placeholder = v === 'consult' ? '写明约束和希望得到的结论。' : title;
     $('taskTitle').required = v === 'consult';
@@ -1592,7 +1691,9 @@ function find() {
   draw();
 }
 function resultDetails(action, data) {
-  if (action === 'consult' && data.advice) return title('交付明细') + `<pre>${esc(data.advice)}</pre>`;
+  if (action === 'consult' && data.advice) return title('交付明细') + `<pre>${esc(data.advice)}</pre>` +
+    [['evidence','依据'],['open_items','待核项'],['next_step','接手方法']].map(([k,v]) =>
+      data[k] ? title(v) + msg(data[k]) : '').join('');
   let overview;
   try {
     overview = window.ewReport?.(action, data) || '';
@@ -1676,18 +1777,21 @@ async function taskDetails(id, attempt) {
     e = r.evidence,
     result = e?.result;
   const past = attempt != null;
-  const pending = !past && t.state === 'queued' && t.action === 'consult';
+  const pending = !past && currentJob(t) && t.state === 'queued' && t.action === 'consult';
   const model = binding(t.agent);
   const live = !past && S.tasks.find((j) => j.id === t.id);
   const waiting = live?.waiting;
-  const deps = t.deps.map((i) => btn('task', 'file', '#' + i, i, 'strip')).join('');
+  const byId = new Map(S.tasks.map(row => [row.id, row]));
+  const links = ids => ids.map(i => btn('task','file','#' + i + ' ' + agentName(byId.get(i)?.agent),i,'strip',byId.get(i)?.title)).join('');
+  const deps = links(t.deps);
+  const next = !past && links(S.handoffs?.downstream[t.id] || []);
   let actions = !past && currentJob(t) ? btn('talk-job', 'team', '工单讨论', id, 'outline') : '';
   if (!past && result && currentJob(t)) {
     actions += btn('export', 'download', '导出交付', '', 'outline');
     if (result.data.proposal) actions += btn('adopt', 'edit', '查看输入提案', id, 'outline');
-    if (t.verdict !== 'block' && !t.decision && !live?.route_waiting) actions += btn('accept', 'check', '接收交付', id, 'primary');
+    if (t.verdict !== 'block' && !needsRevision(t, project) && !t.decision && !live?.route_waiting) actions += btn('accept', 'check', '接收交付', id, 'primary');
   }
-  if (pending) {
+  if (pending && !t.director) {
     if (!waiting && runnable(model)) actions += btn('model', 'wand', '执行模型研判', id, 'primary');
     actions += btn('taskBinding', 'knob', '切换模型', id, 'outline');
     if (!runnable(model)) actions += btn('models', 'link', '接入教程', t.agent, 'outline');
@@ -1695,8 +1799,9 @@ async function taskDetails(id, attempt) {
   if (!past && t.state === 'failed') actions += btn('retry', 'refresh', '重试', id, 'outline');
   if (!past && currentJob(t) && t.state !== 'running')
     actions += btn('return', 'edit', '退回修改', id, 'outline');
-  if (!past && t.state === 'queued' && t.source && !S.inputs[t.source])
+  if (!past && currentJob(t) && t.state === 'queued' && t.source && !S.inputs[t.source])
     actions += btn('put', 'upload', '补充输入', t.source, 'primary');
+  if (t.director) actions = btn('director-back', 'architect', '查看自主调度', '', 'outline');
   if (S.knowledge_enabled && !['record','cut'].includes(t.duty || S.agents.find(a=>a.id===t.agent)?.role))
     actions += btn('kb-job', 'search', '知识依据', past ? id+'@'+attempt : id, 'outline');
   if (S.review_enabled)
@@ -1713,6 +1818,9 @@ async function taskDetails(id, attempt) {
       <h3>${esc(!currentJob(t) ? taskHint(t) : live?.route_waiting || readableSummary(t.summary) || waiting || (pending ? taskHint(t) : '等待执行'))}</h3>
     ${!past ? issueDetail(t, result?.data) : ''}
     ${t.source ? info('输入', t.source) : ''}${deps ? `<div class="deps">前置交付 ${deps}</div>` : ''}
+    ${next ? `<div class="deps">交给 ${next}</div>` : ''}
+    ${t.action === 'consult' && !t.source && !deps ? msg('未关联设计输入或前序交付，不能据此认定图板已核对。') : ''}
+    ${!past && live?.state === 'queued' ? msg(S.roles[t.duty || S.agents.find(a => a.id === t.agent)?.role]?.check || '') : ''}
     ${t.feedback ? msg('修改意见 · ' + t.feedback) : ''}
     ${e ? info('校验摘要', e.sha256) + msg(e.check) : ''}
     ${pending ? info('研判接入', modelName(model)) + msg(modelHint(model)) : selectedSolver(t.action)}
@@ -1803,6 +1911,16 @@ async function operate(op, v) {
     case 'journal-open':
       await journalOpen(v);
       break;
+    case 'journal-latest':
+      mode = 'journal';
+      Object.assign(journalView, {key:undefined, scope:'', tab:'records', query:collection(S)?.progress?.recordQuery || ''});
+      render();
+      break;
+    case 'journal-handoffs':
+      mode = 'journal';
+      Object.assign(journalView, {key:undefined, scope:'', tab:'handoffs', query:''});
+      render();
+      break;
     case 'journal-tab':
       journalView.tab = v;
       journalView.query = '';
@@ -1844,6 +1962,33 @@ async function operate(op, v) {
       if (collection(S)?.boards.some(b=>b.id===v)) mode = 'review';
       await refresh();
       break;
+    case 'director-back':
+      modal.close();
+      return operate('mode','director');
+    case 'director-job': {
+      const j = directorState.jobs.find(row=>row.id===v);
+      const r = await api('show',{task:j.task},false,j.project);
+      const data = r.evidence?.result.data;
+      const fields = data ? [['研判',data.advice],['证据',data.evidence],['待核实',data.open_items],['交接',data.next_step]] : [['进度',r.task.summary||j.reason||'正在研判']];
+      dialog(j.title, msg(j.project+' · #'+j.task+' · '+dutyLabel(j.role)) +
+        fields.filter(([,value])=>value).map(([label,value])=>'<h3>'+label+'</h3><p class="dir-text">'+esc(value)+'</p>').join('') +
+        msg('前置工单　'+(j.after.join('、') || '无'))+msg('运行　'+(r.task.run||'待领取')),null,'',true);
+      break;
+    }
+    case 'director-action': {
+      const plan = directorState.plan;
+      const change = async () => {await api('director.'+v,{plan}); await renderDirector();};
+      if (v==='stop') dialog('结束本轮调度',msg('停止派单且本轮不可重启。已发出的研判仍会记账。'),change,'结束本轮');
+      else await change();
+      break;
+    }
+    case 'director-answer': {
+      const plan = directorState.plan, i = directorState.issues.find(item=>item.id===v);
+      dialog('补充资料',msg(i.question)+msg('仅作为后续评审输入，可能提交给已授权模型。请勿填写密码、密钥或个人信息。不会改变硬件放行状态。')+
+        field('answer','补充说明','<textarea name="answer" required maxlength="1500" rows="4"></textarea>'),
+        async ({answer})=>{await api('director.answer',{plan,topic:v,answer}); await renderDirector();},'保存说明');
+      break;
+    }
     case 'mode':
       mode = v;
       render();
@@ -1930,7 +2075,7 @@ async function operate(op, v) {
     case 'run': {
       const r = await api('run');
       await refresh();
-      const waiting = r.tasks.filter((t) => t.state === 'queued' && t.action === 'consult').length;
+      const waiting = r.tasks.filter((t) => currentJob(t) && t.state === 'queued' && t.action === 'consult').length;
       notify(
         '已交付 ' +
           jobsDone() +
@@ -2325,12 +2470,45 @@ function collection(s) {
 }
 let journalSeq = 0;
 const journalView = { tab: 'tasks', scope: '', query: '', scroll: 0 };
-const journalLabels = { tasks: '交互工单', messages: '会话', runs: '运行版本', events: '项目动态', records: '阶段成果', issues: '待核实' };
+const journalLabels = { tasks: '交互工单', handoffs:'工单交接', messages: '会话', runs: '运行版本', events: '项目动态', records: '阶段成果', issues: '待核实' };
 let journalData = [];
 const journalStamp = at => at ? new Date(at * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
 const journalId = n => '#' + String(n).padStart(2, '0');
 const readableSummary = value => String(value || '').split('证据相对于')[0].trim();
 
+function journalVersion(s) {
+  return JSON.stringify([s.events[0]?.id, s.inputs['dev-history'], s.meta.studio_collection, s.tasks.length, s.handoffs]);
+}
+function handoffRows(s, archive, tasks) {
+  const h = s.handoffs, rows = [], progress = collection(s)?.progress;
+  function add(title, body, ids = [], affected = [], artifact = '') {
+    const all = [...ids, ...affected];
+    const owners = new Set(tasks.filter(t => ids.includes(t.id)).map(t => t.writer));
+    rows.push({ title, body, writer:[...owners].join('、'), tasks:all, direct:ids, affected, artifact });
+  }
+  if (!h) {
+    add('服务待更新', '当前工作台服务尚未加载交接统计。');
+    return rows;
+  }
+  for (const v of Object.values(progress?.independentReview || {})) {
+    const record = archive.records?.find(r => r.uid === v.uid);
+    if (record) add('独立评审 · ' + v.pages + ' 页', record.title + '。正式基线为 ' + v.formal_index +
+      (record.tasks?.length ? '。请核对关联工单版本。' : '。成果尚未关联工单，不能沿用正式基线的签收。'), record.tasks, [], record.uid);
+  }
+  const {local, host, bound} = h.ready;
+  add('可领取 · 本地 ' + local.length + '　宿主 ' + host.length + '　绑定模型 ' + bound.length,
+    '本地检查只运行确定性工具。宿主工单须由桌面助手领取，绑定模型仍需运行授权和额度。');
+  for (const [label, ids] of [['本地检查',local],['等待宿主领取',host],['等待绑定模型执行',bound]]) {
+    if (ids.length) add(label + ' · ' + ids.length + ' 张', '点击工单查看输入和接手人。', ids);
+  }
+  for (const w of h.waits) add('等待处理 · ' + w.tasks.length + ' 张，影响下游 ' + w.affected.length + ' 张',
+    w.reason, w.tasks, w.affected);
+  const repairs = tasks.filter(t => currentJob(t) && (t.verdict === 'block' || t.needs_revision)).map(t => t.id);
+  if (repairs.length) add('检查未通过或需修订 · ' + repairs.length + ' 张', '按工单的输入版本核实。旧版结论不能直接转成新版缺陷或放行依据。', repairs);
+  if (h.unlinked.length) add('缺少显式输入 · ' + h.unlinked.length + ' 张', '这些研判只绑定了题面，没有工程输入或前序工单。历史记录仅供追溯，复用时请关联同版证据。', h.unlinked);
+  if (h.historical.length) add('历史已隔离 · ' + h.historical.length + ' 张', '保留原始队列记录，执行器会跳过这些工单。', h.historical);
+  return rows;
+}
 async function boardLog(b, active) {
   const call = (a, p) => api(a, p, true, b.id);
   const s = b.id === active.project ? active : await call('status', {});
@@ -2363,8 +2541,8 @@ async function boardLog(b, active) {
   const runs = activity.runs.map(x => ({ ...x, at: x.ended || x.started, title: byId[x.task]?.title,
     writer: name(byId[x.task]?.agent), body: x.error || (x.ended ? '已归档' : '执行中') }));
   const events = activity.events.map(x => ({ ...x, title: eventsText[x.kind] || ({running:'开始执行',done:'提交结果',answer:'研判答复'})[x.kind] || x.kind, body:x.note,writer:name(x.agent) }));
-  return { ...b, protection:s.protection, tasks, messages: chat, runs, events, records: archive.records || [], issues: archive.issues || [],
-    filesRoot: archive.filesRoot, provenance: archive.provenance, titles: byId };
+  return { ...b, version:journalVersion(s), protection:s.protection, tasks, messages: chat, runs, events, records: archive.records || [], issues: archive.issues || [],
+    handoffs: handoffRows(s,archive,tasks), filesRoot: archive.filesRoot, provenance: archive.provenance, titles: byId };
 }
 
 async function loadJournal() {
@@ -2399,7 +2577,11 @@ function journalRows(kind) {
       rows.push(item);
     }
   }
-  if (!['tasks','issues'].includes(kind)) rows.sort((a,b) => b.at - a.at);
+  if (!['tasks','issues','handoffs'].includes(kind)) rows.sort((a,b) => b.at - a.at);
+  if (kind === 'issues' && collection(S)?.progress?.currentIssues?.length) {
+    const current = new Set(collection(S).progress.currentIssues);
+    rows.sort((a,b) => Number(current.has(b.uid)) - Number(current.has(a.uid)));
+  }
   return rows;
 }
 
@@ -2440,25 +2622,34 @@ async function journalOpen(value) {
   return taskDetails(id, attempt);
 }
 
+function previousQueue(t, group = collection(S)) {
+  return t.state === 'queued' && !t.attempt && group?.progress?.priorQueue?.[t.b.id]?.[t.id] === t.title &&
+    typeof t.title === 'string';
+}
 function drawJournal() {
   if (mode !== 'journal' || !journalData.length) return;
   const { scope, tab, query } = journalView, root = $('other');
   const group = collection(S), buttons = [];
   const count = kind => journalRows(kind).length;
   const entries = journalRows('tasks');
+  const priorCount = entries.filter(t => previousQueue(t,group)).length;
   const issueCount = entries.filter(t => t.verdict === 'block').length;
+  const revisionCount = entries.filter(t => needsRevision(t, t.b.id, group)).length;
+  const pendingPages = entries.filter(t => t.run && t.state==='done' && !t.decision && t.verdict==='review' &&
+    group?.progress?.pageChecks?.[t.b.id]?.[t.id]===t.run).length;
   if (journalData.length > 1) buttons.push(btn('journal-scope','','全部板卡','',!scope ? 'selected':''));
   for (const b of journalData) buttons.push(btn('journal-scope','', b.name + ' · ' + b.tasks.length, b.id,scope === b.id || journalData.length === 1 ? 'selected':''));
   const tabs = Object.entries(journalLabels).map(([key, label]) => {
     const n = count(key);
-    return n || !['issues','records'].includes(key) ? btn('journal-tab','',label + ' ' + n,key,tab === key ? 'selected':'') : '';
+    return n || !['issues','records'].includes(key) ? btn('journal-tab','',key === 'handoffs' ? label : label + ' ' + n,key,tab === key ? 'selected':'') : '';
   }).join('');
   const provenance = journalData.find(x => x.provenance)?.provenance;
   const constraints = journalData.filter(b => (!scope || scope === b.id) && b.protection &&
     (b.protection.target || Object.keys(b.protection.pending).length)).map(b => {
     const p = b.protection, pending = Object.keys(p.pending).length;
     const text = pending ? pending + ' 颗待补充' : (p.count ?? '待核') + ' 位号 · 目标 ' + p.target.join('～');
-    return btn('protection', 'shield', b.name + ' · 保护六问 · ' + text, b.id, 'outline');
+    const variant = Object.values(group?.progress?.independentReview || {}).find(v => b.records.some(r => r.uid === v.uid));
+    return btn('protection', 'shield', (variant?.formal_index || b.name) + ' · 保护六问 · ' + text, b.id, 'outline');
   }).join('');
   const oldScroll = $('jrRows')?.scrollTop || 0;
   const preserve = $('ewJournal')?.dataset.tab === tab + scope;
@@ -2467,7 +2658,7 @@ function drawJournal() {
     <div class="jr-head"><div><small>开发记录</small><h1>${esc(group?.title || S.name)}</h1></div>
     <div class="jr-tools">${constraints}${btn('journal-reload','refresh','刷新','','outline')}${btn('journal-export','download','导出记录','','outline')}</div></div>
     <div class="jr-scopes"><div>${buttons.join('')}</div>
-    <span>${entries.filter(t => t.state === 'done').length} / ${entries.length} 已交付 · ${entries.filter(t => t.decision === 'accepted').length} 已签收${issueCount ? ' · <b>' + issueCount + ' 张检查未通过</b>' : ''}</span></div>
+    <span>${pendingPages ? (group?.progress?.independentReview ? '正式基线 ' : '本轮 ') + pendingPages + ' 页待复核 · ' : ''}累计 ${entries.filter(t => t.state === 'done').length} / ${entries.length} 已交付 · ${entries.filter(t => t.decision === 'accepted').length} 已签收${priorCount ? ' · 历史排队 ' + priorCount : ''}${issueCount ? ' · <b>' + issueCount + ' 张检查未通过</b>' : ''}${revisionCount ? ' · <b>' + revisionCount + ' 张需修订</b>' : ''}</span></div>
     <div class="jr-panel"><div class="jr-tabs">${tabs}<div class="spacer"></div><input id="jrSearch" type="search" aria-label="搜索开发记录" placeholder="搜工单号、工程师、网络或文件" value="${esc(query)}"></div>
     <div id="jrRows"></div></div>
     <div class="jr-note">${esc(provenance || '按工程保存工单、会话与运行版本。')} ${tab === 'records' ? '阶段成果日期采用文件修改时间。' : '点击工单查看交付和历史版本，选择讨论可继续追问。'}</div>
@@ -2494,10 +2685,16 @@ function journalList() {
     const boardButton = x.linked.length > 1 ? tag(boardName) : op('work',boardName,'',null,null,b,'jr-board');
     const number = id ? journalId(id) : '';
     let heading = x.title || '', body = x.body || '', actions='', extra='', detail='';
-    if (tab === 'tasks') {
+    if (tab === 'handoffs') {
+      const refs = ids => ids.map(n => op('task',journalId(n),'',n,null,b,'strip')).join('');
+      const links = refs(x.direct) + (x.affected.length ? '<br>受影响　' + refs(x.affected) : '');
+      if (links) extra = x.tasks.length <= 5 ? links :
+        '<details class="jr-files"><summary>查看 ' + x.tasks.length + ' 张工单</summary>' + links + '</details>';
+      if (x.artifact && S.review_enabled) actions += op('artifact','看图','layers',null,x.artifact);
+    } else if (tab === 'tasks') {
       body = readableSummary(body);
       heading = number + '　' + heading;
-      extra = status(x);
+      extra = !x.historical && previousQueue(x) ? tag('历史排队', 'queued') : status(x, b.id);
       detail = '运行 ' + x.attempt + ' 次 · 会话 ' + x.count + ' 条';
     } else if (tab === 'messages') {
       heading = (x.archived ? '归档答复' : '消息') + (id ? ' · ' + number + ' ' + (b.titles[id]?.title || '') : '');
@@ -2513,6 +2710,10 @@ function journalList() {
       heading = [number,heading].filter(Boolean).join(' · ');
     } else {
       detail = tab === 'records' ? '文件修改时间' : '评审记录';
+      const current = collection(S)?.progress?.currentIssues;
+      if (tab === 'issues' && current?.length) {
+        detail = current.includes(x.uid) ? '本轮待核实' : '历史评审记录 · 选版和尺寸以本轮资料为准';
+      }
       const links = x.linked.map(y => y.ids.map(n => op('task',y.b.name+' '+journalId(n),'',n,null,y.b,'strip')).join('')).join('');
       const files = (x.files || []).map(f => `<div><code>${esc(f)}</code>${op('path','复制路径','',null,b.filesRoot + '\\' + f.replaceAll('/','\\'))}</div>`).join('');
       extra = `<details class="jr-files"><summary>关联工单与文件（${x.files?.length || 0}）</summary>${links}${files}</details>`;
@@ -2544,17 +2745,22 @@ async function init() {
     else if (landing && !project) resetProject(landing.home);
     mode = 'knowledge';
     await refresh();
-  } else if (startupView === 'journal' && startupProject && S.projects.includes(startupProject)) {
-    resetProject(startupProject);
-    journalView.scope = startupProject;
+  } else if (['journal','handoffs'].includes(startupView) || (!startupView && landing?.progress?.landing === 'records')) {
+    const chosen = S.projects.includes(startupProject) ? startupProject : '';
+    if (chosen && chosen !== project) resetProject(chosen);
+    else if (!project && landing) resetProject(landing.home);
+    journalView.scope = chosen;
+    if (startupView === 'handoffs') journalView.tab = 'handoffs';
+    else if (landing?.progress?.landing === 'records') journalView.tab = 'records';
     mode = 'journal';
     await refresh();
-  } else if (landing && !project && !S.tasks.length && !S.agents.length && !sessionStorage.getItem('ew-project')) {
+  } else if (startupView === 'director') await operate('mode', 'director');
+  else if (landing && !project && !S.tasks.length && !S.agents.length && !sessionStorage.getItem('ew-project')) {
     resetProject(landing.home);
     mode = 'review';
     await refresh();
   } else if (startupView === 'review' || (!startupView && S.review_enabled)) await operate('mode','review');
-  else if ((landing && !startupView) || startupView === 'journal') await operate('mode', 'journal');
+  else if (landing && !startupView) await operate('mode', 'journal');
   else if (startupView === 'team') await operate('mode', 'team');
   else if (['architect', 'collab', 'models'].includes(startupView)) await operate(startupView);
   pollTimer = setInterval(async () => {
@@ -2580,6 +2786,8 @@ async function init() {
 function connectionCard(title, hint) {
   document.title = title + ' · EdgeWright';
   document.body.classList.add('connection-required');
+  document.body.classList.remove('with-project-progress');
+  $('project-progress').hidden = true;
   $('workspace').hidden = true;
   $('other').hidden = false;
   $('other').innerHTML = '<section class="connection-card" aria-labelledby="connection-title">' +

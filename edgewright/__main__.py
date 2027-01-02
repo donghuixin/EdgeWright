@@ -213,7 +213,7 @@ def parser():
     p.add_argument("--open", action="store_true")
     p.add_argument(
         "--view",
-        choices=("work", "architect", "team", "collab", "models", "knowledge"),
+        choices=("work", "architect", "team", "collab", "models", "knowledge", "director"),
         default="work",
         help="启动时打开指定工作区",
     )
@@ -416,6 +416,9 @@ def dispatch(a):
 
 def main():
     a = parser().parse_args()
+    # A worker must be able to decode its lease even on a Windows GBK pipe.
+    if getattr(a, "json", False) and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         result = dispatch(a)
         if result is None:

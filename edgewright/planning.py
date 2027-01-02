@@ -105,7 +105,7 @@ def demo(company, size):
 # Domain routing is transparent and editable. Unknown constraints stay unknown.
 RULES = {
     "architect": r"系统|整机|架构|设计|产品|续航|功耗|预算",
-    "mechanical": r"板框|尺寸|结构|壳|mm|机械|装配|厚度|开孔|限高",
+    "mechanical": r"板框|尺寸|结构|壳|mm|机械|装配|厚度|开孔|限高|转接板|对插|双板|板对板|fpc|排线",
     "components": r"选型|器件|替代料|芯片",
     "library": r"封装|焊盘|钢网|footprint",
     "power": r"电源|低功耗|续航|电池|ldo|buck|充电",
@@ -114,11 +114,11 @@ RULES = {
     "schematic": r"原理图|电路|传感|开发板|主板|采集板|schematic",
     "layout": r"布局|pcb|layout|主板|开发板|采集板|摆件",
     "routing": r"布线|走线|差分|阻抗|高速|ddr|hdmi",
-    "flex": r"柔性|软板|fpc|排线",
+    "flex": r"柔性|软板|fpc|排线|转接板|对插|板对板",
     "simulation": r"仿真|spice|瞬态",
-    "embedded": r"mcu|嵌入式|单片机|引脚|gpio",
-    "firmware": r"固件|驱动|bsp",
-    "assembly": r"对准|干涉|装配",
+    "embedded": r"mcu|嵌入式|单片机|引脚|gpio|usb|type[- ]?c|fpga|spi|i2c|uart|数据(采集|传输|导出|读出)|上位机|读(出|取)数据",
+    "firmware": r"固件|驱动|bsp|数据(传输|导出|读出)|上位机|读(出|取)数据",
+    "assembly": r"对准|干涉|装配|fpc|排线|转接板|跨板|双板|对插|板对板",
     "sourcing": r"成本|采购|料单|bom|缺料",
     "manufacturing": r"制板|工艺|量产|dfm|贴片",
     "test": r"实测|验证|测试|验收",
@@ -127,12 +127,14 @@ RULES = {
     "cut": r"合成|视频|剪辑",
 }
 DEPENDS = {
-    "schematic": ["architect", "components", "power", "analog", "rf", "embedded"],
+    "library": ["components"],
+    "schematic": ["architect", "components", "library", "power", "analog", "rf", "embedded", "flex"],
     "layout": ["schematic", "mechanical", "library", "rf", "flex"],
-    "routing": ["layout"],
-    "assembly": ["mechanical", "layout"],
+    "routing": ["schematic", "layout", "flex"],
+    "assembly": ["mechanical", "layout", "flex"],
+    "sourcing": ["components", "library"],
     "firmware": ["embedded", "schematic"],
-    "manufacturing": ["routing", "layout", "sourcing"],
+    "manufacturing": ["routing", "layout", "sourcing", "assembly"],
     "simulation": ["power", "analog"],
     "record": ["schematic", "layout", "routing"],
     "cut": ["record"],
@@ -191,12 +193,16 @@ def wish(company, text, roles=None):
             if role not in team:
                 continue
             deps = [assigned[x] for x in DEPENDS.get(role, []) if x in assigned]
-            if role in ("test", "review"):
+            if role == "review":
                 deps = list(assigned.values())
+            elif role == "test":
+                deps = [assigned[x] for x in ("architect", "product") if x in assigned]
             if "product" in assigned:
                 deps.append(assigned["product"])
             action = "requirements" if role == "product" else "consult"
             title = ROLES.get(role, {}).get("title", role) + " · " + text[:65]
+            if role == "test":
+                title = "测试 · 按需求先列条件、判据和未测项 · " + text[:65]
             assigned[role] = company._assign(db, team[role], action, title, source, deps)
         event(db, "wish", text[:180])
     return {"input": source, "team": team, "tasks": assigned}

@@ -78,6 +78,15 @@ class Bench:
         return Company(path)
 
     def dispatch(self, action, params, project=""):
+        if action.startswith("director."):
+            from .director import Director
+            d = Director(self.main)
+            op = action[9:]
+            if op == "status":
+                return d.status()
+            if op in ("pause", "resume", "stop", "answer"):
+                return d.control(params["plan"], op, params.get("topic"), params.get("answer"))
+            raise ValueError("常驻授权和计划只能从本机命令行设置")
         if action == "create":
             with self.lock:
                 return {"project": self.resolve(params["id"], True).workspace.name}
@@ -296,7 +305,7 @@ def serve(
         if initial_project:
             server.bench.resolve(initial_project)
             url += "/journal/" + key(initial_project)
-        elif view in ("architect", "team", "collab", "models", "journal", "review", "knowledge"):
+        elif view in ("architect", "team", "collab", "models", "journal", "review", "knowledge", "director"):
             url += "/" + view
         print(f"EdgeWright · {company.workspace}\n{url}", flush=True)
         if launch:

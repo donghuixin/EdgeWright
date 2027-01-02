@@ -1,11 +1,44 @@
 """Snapshot an entire JLCEDA project from an isolated CLI session, one document at a time."""
 
+import json
 from pathlib import Path
 
 from edgewright_mcp.native import exclusive
 from edgewright_mcp.transaction import capture_snapshot
 from .catalog import digest
 from .service import render_page
+
+
+def _commit_archive(company, result, captured):
+    """Commit the snapshots and their index together. Importing is not a release decision."""
+    with company.db() as db:
+        row = db.execute("SELECT body FROM inputs WHERE id='eda-index'").fetchone()
+        prior = json.loads(row["body"]) if row else {}
+        held = prior.get("review_only") is True
+        if held and result["errors"]:
+            raise ValueError("归档不完整，保留原复核索引和工单")
+        if held and prior.get("project") != result["project"]:
+            raise ValueError("当前工作区的原生工程仅供复核，请核对项目后归档")
+        existing = {d["uuid"]: d for d in prior.get("documents", []) if "uuid" in d} if held else {}
+        changed = False
+        for doc, snapshot in captured:
+            old = existing.get(doc["uuid"])
+            if held:
+                if old and all(old.get(k) == doc[k] for k in ("type","hash","title")):
+                    saved = db.execute("SELECT body FROM inputs WHERE id=?", (old["key"],)).fetchone()
+                    if saved and json.loads(saved["body"]) == snapshot:
+                        result["documents"].append(old)
+                        continue
+                changed = True
+                doc["key"] = "eda-" + digest(snapshot)[:20]
+            doc.update(company._put(db, doc["key"], snapshot))
+            result["documents"].append(doc)
+        if held:
+            if not changed and len(existing) == len(captured) and not prior.get("errors"):
+                return prior
+            result.update(review_only=True, review_note=prior.get("review_note",""), schematic_changed=True)
+        company._put(db, "eda-index", result)
+    return result
 
 
 async def archive(company, cli, session, preview=True):
@@ -20,6 +53,7 @@ async def archive(company, cli, session, preview=True):
         if not documents:
             raise ValueError("没有找到可读取的文档")
         result = {"project": project, "title": tree.get("title"), "documents": [], "errors": []}
+        captured = []
         active = tree.get("active")
         try:
             for doc in documents:
@@ -40,8 +74,7 @@ async def archive(company, cli, session, preview=True):
                         except (ValueError, RuntimeError, OSError, KeyError) as exc:
                             row["preview_error"] = str(exc)[:300]
                     snap["title"] = doc["title"]
-                    row.update(company.put(key, snap))
-                    result["documents"].append(row)
+                    captured.append((row, snap))
                 except (RuntimeError, ValueError, OSError, KeyError) as exc:
                     result["errors"].append({"title": doc["title"], "error": str(exc)[:300]})
                     if "TIMEOUT" in str(exc).upper() or "超时" in str(exc):
@@ -50,6 +83,6 @@ async def archive(company, cli, session, preview=True):
         finally:
             if active and any(doc["uuid"] == active for doc in documents):
                 await cli.run_script("select.js", {"project": project, "document": active}, session)
-        if result["documents"]:
-            company.put("eda-index", result)
+        if captured:
+            return _commit_archive(company, result, captured)
         return result

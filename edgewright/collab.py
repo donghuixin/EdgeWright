@@ -1,6 +1,5 @@
 """Project-scoped threads, evidence-linked decisions and reversible queue transfers."""
 
-import json
 import time
 
 from .catalog import clean, key
@@ -73,11 +72,23 @@ MEMORY_SQL = """SELECT k.*,CASE WHEN (k.sha IS NOT NULL AND k.sha IS NOT i.sha25
 
 def context(db, t):
     a = t["agent"]
+    # Keep replies for this input revision even after the room has moved on.
+    since = db.execute(
+        "SELECT coalesce(max(at),0) FROM events WHERE kind='requeued' AND task=?", (t["id"],)
+    ).fetchone()[0]
     history = rows(
         db,
         """SELECT id,author,room,task,kind,substr(body,1,1200) body FROM chat
-         WHERE room=? OR task=? OR (room='team' AND kind='message') ORDER BY id DESC LIMIT 10""",
-        (a, t["id"]),
+         WHERE (room=? OR task=? OR (room='team' AND kind='message'))
+         AND (task IS NOT ? OR at>?) ORDER BY id DESC LIMIT 10""",
+        (a, t["id"], t["id"], since),
+    )
+    replies = rows(
+        db,
+        """SELECT q.id, q.body question, r.author, r.body answer FROM asks a
+           JOIN chat q ON q.id=a.id JOIN chat r ON r.id=a.answered
+           WHERE a.task=? AND q.at>? ORDER BY q.id DESC LIMIT 5""",
+        (t["id"], since),
     )
     memory = rows(
         db,
@@ -87,13 +98,14 @@ def context(db, t):
         (a, t["source"], t["id"]),
     )
     checkpoint = db.execute(
-        "SELECT body FROM chat WHERE task=? AND kind='checkpoint' ORDER BY id DESC LIMIT 1",
-        (t["id"],),
+        "SELECT body FROM chat WHERE task=? AND kind='checkpoint' AND at>? ORDER BY id DESC LIMIT 1",
+        (t["id"], since),
     ).fetchone()
     vote = db.execute("SELECT subject FROM votes WHERE task=?", (t["id"],)).fetchone()
     return {
         "room": a,
         "history": history[::-1],
+        "replies": replies[::-1],
         "decisions": memory,
         "checkpoint": checkpoint["body"] if checkpoint else "",
         "review_of": vote["subject"] if vote else None,
@@ -114,6 +126,22 @@ def pause(db, t, reason, kind="human", until=None, question=None):
         (t["id"], kind, reason, until, question),
     )
     event(db, "waiting", reason, t["id"], t["agent"])
+
+
+def _handover(db, data):
+    """Bind a new discussion to the exact evidence the owner selected."""
+    source, parent = data.get("source") or "", data.get("parent")
+    if source:
+        row = one(db, "SELECT sha256 FROM inputs WHERE id=?", source)
+        if data.get("input_sha", row["sha256"]) != row["sha256"]:
+            raise ValueError("工程输入已变化，请刷新后选择当前版本")
+    if parent is None:
+        return source, []
+    previous = tasks(db).get(parent) if type(parent) is int else None
+    if (not previous or not previous.get("active", True) or previous["state"] != "done"
+            or not data.get("expected") or data["expected"] != previous["run"]):
+        raise ValueError("前序工单已变化，请刷新后选择当前交付")
+    return source, [parent]
 
 
 def ask(db, t, body, target="owner", checkpoint=""):
@@ -314,7 +342,8 @@ def dispatch(company, action, data):
             if data.get("send"):
                 if room in ("team", "owner"):
                     raise ValueError("请先选择一名工程师")
-                task = company._assign(db, room, "consult", body[:500])
+                source, deps = _handover(db, data)
+                task = company._assign(db, room, "consult", body[:500], source=source, after=deps)
             return {"id": _post(db, body, "owner", room, task), "task": task}
         if action == "alarm":
             every = data.get("period", 0)
@@ -357,6 +386,7 @@ def dispatch(company, action, data):
             ):
                 raise ValueError("请选择 2 至 8 名不同的工程师")
             body = clean(data["body"], 12000)
+            source, deps = _handover(db, data)
             created = []
             for member in members:
                 one(db, "SELECT id FROM agents WHERE id=? AND paused=0", member)
@@ -366,7 +396,8 @@ def dispatch(company, action, data):
                     "consult",
                     "群组讨论，请结合已有意见补充判断，答复将发到研发群组 · "
                     + body[:440],
-                    after=created[-1:],
+                    source=source,
+                    after=deps + created[-1:],
                 )
                 # Publish the topic once. Each following participant receives a task-linked copy.
                 _post(
@@ -375,6 +406,8 @@ def dispatch(company, action, data):
                 created.append(task)
             return {"created": created}
         t = tasks(db)[data["task"]]
+        if t.get("director"):
+            raise ValueError("本单由总架构师独立调度，请前往自主调度页")
         tid = t["id"]
         if action == "panel":
             reviewers = data["reviewers"]
@@ -438,12 +471,11 @@ def dispatch(company, action, data):
 
 def react(db, t, answer):
     # Only active workers may request help. A question is a yield, never a finished review.
+    from .handoff import structured
+
     if not isinstance(answer, str):
         return None
-    try:
-        data = json.loads(answer)
-    except ValueError:
-        return None
+    data = structured(answer)
     if isinstance(data, dict) and data.get("ask"):
         return ask(
             db,

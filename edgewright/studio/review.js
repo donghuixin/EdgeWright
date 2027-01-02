@@ -143,13 +143,14 @@ function render(){
   const isBoard=p?.kind==='board',canZoom=isBoard||p?.kind==='image';
   const config=selected.report,fo=fork();
   const issue=taskIssue(liveTask());
-  const source=fo?'工作副本快照':p?.kind==='report'?'工单记录':p?.kind==='attempt'?'历史运行记录':'工程归档';
+  const source=fo?'工作副本快照':p?.reviewOnly?'原理图待复核':p?.kind==='report'?'工单记录':p?.kind==='attempt'?'历史运行记录':'工程归档';
+  const reviewNote=!fo && (p?.reviewOnly || isBoard || u.stage==='checks') ? selected.reviewNote : '';
   const view=`<section id="rv-root">
     <div class="rv-heading">
       <strong>${h(cfg.title)}</strong>
       <div class="rv-board-choices">${(ctx.group?.boards||[]).map(b=>button('board',b.name,b.id,ctx.project===b.id?'on':'')).join('')}</div>
       <select id="rv-variant" aria-label="板卡版本">${Object.entries(cfg.variants).map(([k,v])=>opt(k,v.label,k===u.code)).join('')}</select>
-      <span class="rv-meta">${selected.size.join(' × ')} mm　·　${config.geometry.Component} 个器件</span>
+      <span class="rv-meta">${p?.reviewOnly ? h(p.schematicParts)+' 个原理图位号' : selected.size.join(' × ')+' mm　·　'+config.geometry.Component+' 个器件'}</span>
       <div class="spacer"></div>
       ${cfg.native?button('native','四层改线 · 前后对比','',u.compare==='prior'&&snap()?.file===cfg.native.candidate?'on':'outline'):''}
       ${button('branches','回退记录 '+cfg.branches.length,'',u.panel==='branches'?'on':'outline')}
@@ -157,7 +158,7 @@ function render(){
     </div>
     <div class="rv-context${issue?' rv-context-issue':''}">
       <strong>${h(source)}</strong>
-      <span>${issue?h('工单 #'+u.task+' 当前状态 · '+issue):'实时进度请查看「工单与记录」。'}</span>
+      <span>${issue?h('工单 #'+u.task+' 当前状态 · '+issue):h(reviewNote || '实时进度请查看「工单与记录」。')}</span>
     </div>
     <div class="rv-main">
      <aside class="rv-steps"><div class="rv-kicker">阶段快照</div>
@@ -171,7 +172,7 @@ function render(){
         ${button('prev','‹','','','上一个产物')}
         <select aria-label="本阶段产物" id="rv-doc">${all.map((a,i)=>opt(a.id,(i+1)+' · '+a.title,a.id===u.page)).join('')}</select>
         ${button('next','›','','','下一个产物')}
-        <span class="rv-count">${all.indexOf(p)+1} / ${all.length}</span>
+        <span class="rv-count">${p?.reviewOnly ? h(p.page)+' / '+h(p.pages) : (all.indexOf(p)+1)+' / '+all.length}</span>
         <div class="spacer"></div>
         ${!fo&&all.some(q=>q.id.startsWith('history-'))?button('history','历史试错','',u.panel==='history'?'on':'outline'):''}
         ${canZoom?button('zoom','−','0.8','','缩小')+button('zoom','＋','1.25','','放大')+button('fit','适应'):''}
@@ -363,7 +364,11 @@ function details(){
    val+=`<h4>已保存成板 · 嘉立创复核</h4><div class="rv-metrics">${st('原理图',v.report.schematic_errors)}${st('PCB DRC',v.report.pcb_errors)}${st('飞线',v.report.rats)}${st('引脚差异',v.report.pin_mismatches)}</div>`;
    val+=cfg.issues.map(x=>`<details class="rv-pack"><summary>${h(x.title)}</summary><p>${h(x.body)}</p>${jobs(x.tasks)}</details>`).join('')
   }
-  if(!fo&&!isTaskEvidence)val+=`<h4>可编辑检查点 · ${cfg.steps[code].title}</h4>
+  if(!fo&&p?.reviewOnly){
+    const bundle = cfg.artifacts.find(r=>r.id===p.artifact)?.files?.filter(x=>x.path.endsWith('.zip')) || [];
+    val+='<div class="rv-alert">'+h(v.reviewNote)+'</div>'+files(bundle);
+  }
+  if(!fo&&!isTaskEvidence&&!p?.reviewOnly)val+=`<h4>可编辑检查点 · ${cfg.steps[code].title}</h4>
     <p>${code==='pour'?'完整嘉立创评审版的归档。':'从完整工程分离的阶段快照，可用于审阅或新建返工副本。'}</p>
     ${button('save','下载 '+ck.name+'.zip',JSON.stringify([ck.file,ck.name+'.zip']),'rv-file')}`;
 
@@ -444,7 +449,9 @@ async function action(op,id){
  else if(op==='clearTask'){reset(u.stage);render()}
  else if(op==='prev'||op==='next'||op==='doc'){
     if(!a.length)return;
-    u.page=op==='doc'?id:a[(a.findIndex(t=>t.id===u.page)+a.length+(op==='prev'?-1:1))%a.length].id;u.panel='summary';render()
+    const here=a.find(t=>t.id===u.page);
+    const range=here?.reviewOnly?a.filter(t=>t.artifact===here.artifact):a;
+    u.page=op==='doc'?id:range[(range.findIndex(t=>t.id===u.page)+range.length+(op==='prev'?-1:1))%range.length].id;u.panel='summary';render()
  }else if(op==='record')await showReview(ctx,{item:id});
  else if(op==='original'){reset(u.stage);render()}
  else if(op==='snapshot'){

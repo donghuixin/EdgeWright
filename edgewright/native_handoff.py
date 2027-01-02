@@ -6,7 +6,7 @@ from pathlib import Path
 from . import protection
 from .collab import gate
 from .company import Company, invalidate, rows, tasks
-from .routing_gate import native_review_wait
+from .routing_gate import native_review_wait, review_only_reason
 
 
 def managed_workspace(workdir):
@@ -44,11 +44,12 @@ def native_write_guard(company, action, patch, expected):
         return None
     if action == "schematic":
         return lambda snapshot: note_schematic_change(company, snapshot, before_edit=True)
-    if action != "pcb" or not isinstance(patch, dict) or not any(
-        patch.get(k) for k in ("add_tracks", "add_vias", "rebuild_copper")
-    ):
+    if action != "pcb" or not isinstance(patch, dict):
         return None
-    if patch.get("move_parts"):
+    copper = any(patch.get(k) for k in ("add_tracks", "add_vias", "rebuild_copper"))
+    if not copper and not patch.get("move_parts"):
+        return None
+    if copper and patch.get("move_parts"):
         raise ValueError("请先完成并签收布局位移，再单独提交布铜补丁")
 
     def require_review(snapshot=None):
@@ -58,6 +59,11 @@ def native_write_guard(company, action, patch, expected):
                 gate(db, t["id"], t["run"])
 
             sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs WHERE id LIKE 'eda-%'")}
+            hold = review_only_reason(sources)
+            if hold:
+                raise ValueError(hold)
+            if not copper:
+                return
             missing = protection.hold(protection.report(db))
             if missing:
                 raise ValueError(missing)

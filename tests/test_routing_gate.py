@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from edgewright.archive import _commit_archive
 from edgewright.collab import dispatch
 from edgewright.company import Company
 from edgewright.native_handoff import managed_workspace, native_write_guard
@@ -25,6 +26,53 @@ class RoutingGateTests(unittest.TestCase):
 
     def task(self, ident):
         return next(row for row in self.team.status()["tasks"] if row["id"] == ident)
+
+    def test_review_only_snapshot_stops_place_and_route_but_allows_page_review(self):
+        page = self.page("pending")
+        self.team.put("eda-index", dict(project="board-a", documents=[page], review_only=True, review_note="实物待核"))
+        check = self.team.assign(self.schematic, "page_review", source=page["key"])
+        place = self.team.assign(self.layout, "place")
+        route = self.team.assign(self.router, "route", after=[place])
+        self.team.run()
+        self.assertEqual(self.task(check)["state"], "done")
+        for task in (place, route):
+            self.assertIn("实物待核", self.task(task)["waiting"])
+            self.assertIsNone(self.team.claim("local", task=task))
+        for field in ("move_parts", "add_tracks", "add_vias", "rebuild_copper"):
+            with self.assertRaisesRegex(ValueError, "实物待核"):
+                native_write_guard(self.team, "pcb", {field: [1]}, "other-pcb")
+
+    def test_import_is_not_a_release_and_keeps_prior_evidence(self):
+        page = self.page("pending")
+        snap = dict(self.team.get(page["key"]), title="Input")
+        self.team.put(page["key"], snap)
+        page.update(title="Input")
+        index = dict(project="board-a", documents=[page], review_only=True, review_note="实物待核",
+                     source_revision="v1", verified_native_export_sha256="previous")
+        self.team.put("eda-index", index)
+        task = self.team.assign(self.schematic, "page_review", source=page["key"])
+        self.team.run()
+        delivery = self.task(task)["run"]
+        def capture(snapshot, errors=None, project="board-a"):
+            result = dict(project=project, documents=[], errors=errors or [])
+            doc = dict(page, key="eda-import", hash=snapshot["snapshot_hash"])
+            return _commit_archive(self.team, result, [(doc,snapshot)])
+        self.assertEqual(capture(snap),index)
+        with self.assertRaisesRegex(ValueError, "归档不完整"):
+            capture(snap, ["timeout"])
+        with self.assertRaisesRegex(ValueError, "核对项目"):
+            capture(snap, project="board-b")
+        self.assertEqual(self.team.get("eda-index"), index)
+        updated = dict(snap, parts=[{"reference":"C1"}])
+        updated["snapshot_hash"] = snapshot_fingerprint(updated)
+        current = capture(updated)
+        self.assertTrue(current["review_only"])
+        self.assertNotIn("verified_native_export_sha256", current)
+        self.assertNotEqual(current["documents"][0]["key"],page["key"])
+        self.assertEqual(self.team.get(page["key"]), snap)
+        self.assertEqual(self.task(task)["run"],delivery)
+        with self.assertRaisesRegex(ValueError, "实物待核"):
+            native_write_guard(self.team, "pcb", {"move_parts":[1]}, None)
 
     def page(self, ident, *, invalid=False):
         snap = dict(project="board-a", document=ident, type="page",

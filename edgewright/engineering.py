@@ -581,7 +581,7 @@ def execute(packet, workdir):
                 item=p["title"],
                 evidence=p["sha256"],
                 result=p["result"]["summary"],
-                status=p["result"]["verdict"],
+                status="block" if p.get("needs_revision") else p["result"]["verdict"],
                 verify=p["check"],
             )
             for p in prev
@@ -591,6 +591,16 @@ def execute(packet, workdir):
         data = {"rows": rows, "blocked": blocked, "unverified": pending}
         if action == "testplan":
             data["laboratory"] = "未执行实测"
+            requirements = [p["result"]["data"] for p in prev if p["action"] == "requirements"]
+            if requirements and all(p["action"] in {"requirements", "charter"} for p in prev):
+                data["stage"] = "需求草案，待最终验证矩阵汇总"
+                data["criteria"] = [
+                    {"target": target, "condition": "待核工况", "method": "待定",
+                     "result": "未测", "on_failure": "退回对应需求负责人"}
+                    for req in requirements for target in req.get("mentions", [])
+                ]
+                data["questions"] = [q for req in requirements for q in req.get("questions", [])]
+                return output(data, f"验证草案 · {len(data['criteria'])} 个量值待核 · 未实测")
             return output(data, f"{len(rows)} 项待验证 · {len(blocked)} 项优先复测")
         if any(p["agent"] == packet["agent"]["id"] for p in prev):
             raise ValueError("不可自审")

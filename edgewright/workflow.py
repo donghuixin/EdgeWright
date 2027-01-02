@@ -145,7 +145,7 @@ def schedule(company, fingerprint, selected=None):
                     (
                         t
                         for t in existing.values()
-                        if t.get("active", True)
+                        if t.get("active", True) and t["state"] != "superseded"
                         and agents.get(t["agent"]) == role
                         and (t["action"], t["source"], t["deps"])
                         == (action, job["source"], deps)
@@ -164,7 +164,7 @@ def schedule(company, fingerprint, selected=None):
             owner = min(
                 candidates,
                 key=lambda a: sum(
-                    t["agent"] == a and t["state"] in ("queued", "running")
+                    t.get("active", True) and t["agent"] == a and t["state"] in ("queued", "running")
                     for t in existing.values()
                 ),
             )

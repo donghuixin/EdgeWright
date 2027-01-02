@@ -585,6 +585,20 @@
   border: none;
   outline: none;
 }
+#ew-hub .ch-bind {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 6px;
+  padding: 0 10px 3px;
+}
+#ew-hub .ch-bind select {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 13px;
+  height: 32px;
+  text-overflow: ellipsis;
+}
 #ew-hub .ch-compose .ch-row {
   padding: 6px 10px 10px;
   gap: 5px;

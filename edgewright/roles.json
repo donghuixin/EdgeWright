@@ -6,7 +6,7 @@
     "skills": ["concept-sketch"],
     "tools": ["requirements"],
     "mission": "把愿望整理为带单位、工况和验证方法的需求，保留未确定项。",
-    "check": "逐条核对客户原文，标出假设和待确认的冲突。"
+    "check": "逐条核对需求原文、适用版本、验收方法和不做的范围。假设写明影响，只将改变目标的冲突上交。"
   },
   "architect": {
     "title": "总架构师",
@@ -15,7 +15,7 @@
     "skills": ["edgewright", "concept-sketch"],
     "tools": ["charter", "budget", "interfaces"],
     "mission": "规划首板研发范围、岗位合拆和交接，核对接口、功耗、无线、模拟链路与装配的联合预算。",
-    "check": "比较基准版本，列出全部超限项及需要的实测。核对新增保护功能和位号预算，数量目标仅作优化参考。"
+    "check": "冻结版本和跨板接口，指定每项缺口的责任人、影响范围、验收及停止条件。比较基准版本，核对超限、实测缺口、新增保护功能和位号预算，数量目标仅作优化参考。"
   },
   "components": {
     "title": "元器件工程师",
@@ -87,7 +87,7 @@
     "skills": ["assembly-check", "enclosure-cad"],
     "tools": ["alignment", "fit"],
     "mission": "用稳定的机械锚点配准新版和外壳，检查移动件。",
-    "check": "输出配准残差、受影响接口和需要复核的配合面。"
+    "check": "输出装配方向、配准残差、接口与配合面。把实测缺口交给结构岗，反馈锁定件给布局岗，不凭照片签收尺寸。"
   },
   "layout": {
     "title": "PCB 布局工程师",
@@ -105,7 +105,7 @@
     "skills": ["mainboard-pcb", "ew-highspeed"],
     "tools": ["route", "corridor", "pcb_review"],
     "mission": "按叠层与端点顺序规划扇出、差分、等长和回流。",
-    "check": "列明过孔预算和参考面，标注尚未完成的全网布通检查。"
+    "check": "按网络交付端点、层、过孔、参考面和未连清单。标明 SI 与回流依据、原生复开结果和未验证项。布线规划与已写入的铜层分别记录。"
   },
   "flex": {
     "title": "柔性板工程师",
@@ -114,7 +114,7 @@
     "skills": ["flex-pcb", "schematic-capture", "assembly-check"],
     "tools": ["mating", "corridor"],
     "mission": "检查跨板配针、柔性板窄颈、弯折和补强。",
-    "check": "电源信号逐针对照，核查弯折与装配路径。"
+    "check": "一份共用逐针表写清两端位号、面向、针序、电压域、隔离点和待测项。检查弯折与装配路径，区分柔性线缆与转接板。"
   },
   "simulation": {
     "title": "仿真工程师",
@@ -132,7 +132,7 @@
     "skills": ["ew-embedded", "schematic-capture"],
     "tools": ["pinmux", "firmware"],
     "mission": "在原理图阶段核对 MCU 外设、调试口与引脚资源。",
-    "check": "记录所用 MCU、引脚和交叉数，检查引脚冲突。"
+    "check": "记录 MCU、引脚复用和交叉数。核对启动偏置、电压域和链路吞吐，把时序与协议边界交给固件和布线。"
   },
   "firmware": {
     "title": "固件工程师",
@@ -168,7 +168,7 @@
     "skills": ["sim-verify", "assembly-check"],
     "tools": ["testplan", "alignment", "mating"],
     "mission": "对照需求与各项超限，制定实物及回归测试计划。",
-    "check": "每项测试都要有条件、判据、失败处理和待测标记。"
+    "check": "按需求先列条件、判据、失败处理和待测标记。最终矩阵附同版证据，区分数字核对、仿真与实测。"
   },
   "review": {
     "title": "独立评审工程师",
@@ -177,7 +177,7 @@
     "skills": ["edgewright", "sim-verify"],
     "tools": ["audit"],
     "mission": "独立核对交付证据、超限与缺项，只给出建议。",
-    "check": "独立复核保护六问、非保护用途分类与手册或实测原文。不能审核自己的交付，不能代替用户接受或批准量产。"
+    "check": "按同版证据独立复核，含保护六问、非保护用途分类与手册或实测原文。退回时附具体对象、依据、影响及复核条件。无新增证据时合并同一缺口。不能自审或代替用户接受、批准量产。"
   },
   "record": {
     "title": "录屏工程师",

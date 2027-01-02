@@ -3,6 +3,16 @@
 import json
 
 
+def review_only_reason(sources):
+    index = sources.get("eda-index")
+    if not index or "body" not in index:
+        return ""
+    manifest = json.loads(index["body"])
+    if manifest.get("review_only") is True:
+        return "仅供复核，布局和布线未放行。" + str(manifest.get("review_note") or "")
+    return ""
+
+
 def needs_check(records, label, *, reviewed=False, verify=None):
     for t in sorted(records, key=lambda row: row["id"]):
         tag = f"{label} #{t['id']}"
@@ -24,6 +34,9 @@ def needs_check(records, label, *, reviewed=False, verify=None):
 
 
 def native_review_wait(graph, sources, *, dependencies=None, pcb_hash=None, pcb=None, verify=None):
+    reason = review_only_reason(sources)
+    if reason:
+        return reason
     index = sources.get("eda-index")
     if not index:
         return "缺少同版嘉立创工程归档"
@@ -82,6 +95,10 @@ def native_review_wait(graph, sources, *, dependencies=None, pcb_hash=None, pcb=
 
 
 def routing_wait(task, graph, sources, *, verify=None):
+    if task["action"] in ("place", "route"):
+        reason = review_only_reason(sources)
+        if reason:
+            return reason
     if task["action"] != "route":
         return ""
 
@@ -118,6 +135,6 @@ def routing_wait(task, graph, sources, *, verify=None):
         return reason
 
     for t in sorted(upstream.values(), key=lambda row: row["id"]):
-        if not t.get("active", True) or t["state"] != "done" or t["verdict"] == "block":
+        if not t.get("active", True) or t["state"] != "done" or t["verdict"] == "block" or t.get("needs_revision"):
             return f"前置工单 #{t['id']} 尚未满足布线条件"
     return ""

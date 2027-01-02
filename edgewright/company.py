@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS rd_tasks (
     task INTEGER PRIMARY KEY REFERENCES tasks(id), plan TEXT NOT NULL, duty TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS directed (
+    task INTEGER PRIMARY KEY REFERENCES tasks(id), plan TEXT NOT NULL, job TEXT NOT NULL,
+    UNIQUE(plan,job));
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, task INTEGER REFERENCES tasks(id), attempt INTEGER, worker TEXT,
     secret TEXT, until REAL, packet_sha TEXT, result_sha TEXT, error TEXT, started REAL, ended REAL);
@@ -72,28 +75,56 @@ def tasks(db):
         result[rd["task"]].update(
             duty=rd["duty"], plan=rd["plan"], active=bool(rd["active"])
         )
+    for d in db.execute("SELECT * FROM directed"):
+        result[d["task"]]["director"] = d["plan"]
     for hold in db.execute(
         "SELECT * FROM holds WHERE until IS NULL OR until>?", (time.time(),)
     ):
         result[hold["task"]]["hold"] = dict(hold)
+    # The journal stores a board-scoped list of untouched historical orders.
+    # Enforce the same boundary for every caller, including explicit claims.
+    row = db.execute("SELECT value FROM meta WHERE id='studio_collection'").fetchone()
+    if row and row[0]:
+        path = Path(db.execute("PRAGMA database_list").fetchone()[2])
+        board = path.parent.parent.parent.name
+        group = json.loads(row[0]) or {}
+        progress = group.get("progress") or {}
+        prior = progress.get("priorQueue", {}).get(board, {})
+        outcomes = progress.get("review_outcomes", {}).get(board, {})
+        if board and any(b.get("id") == board for b in group.get("boards", [])):
+            for t in result.values():
+                outcome = outcomes.get(str(t["id"]), {})
+                if (t["state"] == "done" and t["verdict"] == "review" and t["run"]
+                        and outcome.get("outcome") == "revise" and outcome.get("run") == t["run"]):
+                    t["needs_revision"] = True
+                if (t["state"] == "queued" and not t["attempt"] and not t["run"]
+                        and t["title"] and prior.get(str(t["id"])) == t["title"]):
+                    t.update(active=False, historical=True)
     return result
 
 
 def blocked(t, graph, agents, sources, *, route_wait=""):
     if t["state"] != "queued":
         return ""
+    if t.get("historical"):
+        return "历史排队已隔离，需复查时按本版资料另派"
     if not t.get("active", True):
         return "分工已变更"
     if any(not graph[i].get("active", True) for i in t["deps"]):
         return "前置分工已变更"
     if t.get("hold"):
         return t["hold"]["reason"]
+    if t.get("director"):
+        return "总架构师统一调度 · 见自主调度"
     if agents[t["agent"]]["paused"]:
         return "负责人已暂停"
     if t["source"] and t["source"] not in sources:
         return f"待输入 {t['source']}"
     if route_wait:
         return route_wait
+    failed = [str(i) for i in t["deps"] if graph[i]["state"] == "failed"]
+    if failed:
+        return "前置运行失败，先处理 #" + ", #".join(failed)
     waiting = [str(i) for i in t["deps"] if graph[i]["state"] != "done"]
     if waiting:
         return "等待 #" + ", #".join(waiting)
@@ -136,8 +167,9 @@ def fail(db, run, task, reason):
 
 def invalidate(db, ids, reason):
     # Dependencies always point to lower IDs; one topological pass finds all descendants.
+    cancelled = set()
     for i, t in tasks(db).items():
-        if not t.get("active", True) or t["state"] == "superseded":
+        if i in cancelled or not t.get("active", True) or t["state"] == "superseded":
             ids.discard(i)
             continue
         if i not in ids and ids.isdisjoint(t["deps"]):
@@ -152,6 +184,15 @@ def invalidate(db, ids, reason):
                 (i,),
             )
             continue
+        # Cancel delegated questions with their parent. A reply on the previous
+        # input must never restart the child or be a checkpoint for this revision.
+        for child in db.execute("SELECT child FROM asks WHERE task=? AND answered IS NULL AND child IS NOT NULL", (i,)):
+            cancelled.add(child[0])
+            if db.execute("SELECT state FROM tasks WHERE id=?", (child[0],)).fetchone()[0] == "running":
+                raise ValueError(f"答复工单 #{child[0]} 仍在执行，请等待完成")
+            db.execute("UPDATE tasks SET state='superseded',summary='提问基线已变化' WHERE id=? AND state IN ('queued','failed')", (child[0],))
+            db.execute("DELETE FROM holds WHERE task=?", (child[0],))
+            db.execute("UPDATE asks SET answered=-1 WHERE task=? AND answered IS NULL", (child[0],))
         db.execute("DELETE FROM holds WHERE task=?", (i,))
         db.execute(
             "UPDATE asks SET answered=-1 WHERE task=? AND answered IS NULL", (i,)
@@ -383,7 +424,8 @@ class Company:
         ):
             raise ValueError("前置任务须为工单编号列表")
         graph = tasks(db)
-        if any(i not in graph or not graph[i].get("active", True) for i in after):
+        if any(i not in graph or not graph[i].get("active", True)
+               or graph[i]["state"] == "superseded" for i in after):
             raise ValueError("不存在的前置工单")
         if action == "audit" and (
             not after or any(graph[i]["agent"] == agent for i in after)
@@ -412,6 +454,8 @@ class Company:
             return self._assign(db, agent, action, **kwargs)
 
     def status(self):
+        from .handoff import paths
+
         with self.db() as db:
             reap(db)
             graph = tasks(db)
@@ -422,7 +466,7 @@ class Company:
                 s["id"]: s for s in rows(db, "SELECT id,sha256,revision FROM inputs")
             }
             if "eda-index" in sources and any(
-                t["action"] == "route" and t.get("active", True) for t in graph.values()
+                t["action"] in ("place", "route") and t.get("active", True) for t in graph.values()
             ):
                 for row in rows(db, "SELECT id,body FROM inputs WHERE id LIKE 'eda-%'"):
                     sources[row["id"]].update(body=row["body"])
@@ -435,6 +479,7 @@ class Company:
             meta = dict(db.execute("SELECT * FROM meta"))
             meta.pop(protection.META, None)
             return dict(
+                handoffs=paths(graph, agents, sources),
                 protection=summary,
                 rd_plan=json.loads(meta.pop("rd_plan", "null")),
                 name=self.workspace.name,
@@ -470,6 +515,7 @@ class Company:
             title=t["title"],
             action=t["action"],
             check=packet["role"]["check"],
+            needs_revision=t.get("needs_revision", False),
             sha256=t["sha256"],
             run=t["run"],
             result=result,
@@ -490,6 +536,7 @@ class Company:
                 )
                 t = dict(
                     t,
+                    needs_revision=t.get("needs_revision",False) and t["run"] == r["id"],
                     run=r["id"],
                     sha256=r["result_sha"],
                     attempt=attempt,
@@ -512,6 +559,8 @@ class Company:
             reap(db)
             graph = tasks(db)
             t = graph[task]
+            if t.get("director"):
+                raise ValueError("自主调度为独立研判记录，请在调度页补充资料或另派复核")
             if not t.get("active", True) or t["state"] == "superseded":
                 raise ValueError("旧版工单仅保留历史，请在新分工处理")
             if expected is not None and expected != t["run"]:
@@ -525,7 +574,7 @@ class Company:
             if decision != "accept":
                 raise ValueError("无效的决策")
             summary = None
-            if t["action"] == "route":
+            if t["action"] in ("place", "route"):
                 sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
                 reason = route_hold(db, t, graph, sources)
                 if reason:
@@ -545,7 +594,7 @@ class Company:
                 if (
                     not dep.get("active", True)
                     or dep["state"] != "done"
-                    or dep["verdict"] == "block"
+                    or dep["verdict"] == "block" or dep.get("needs_revision")
                 ):
                     raise ValueError(f"#{i} 未完成或存在阻断，不能验收")
                 self._evidence(db, dep)
@@ -563,8 +612,9 @@ class Company:
             )
             return {"accepted": task, "sha256": t["sha256"]}
 
-    def claim(self, worker="host", task=None, lease=900, *, exact=False):
+    def claim(self, worker="host", task=None, lease=900, *, exact=False, dispatch=None):
         from . import collab
+        from .handoff import work_order
 
         if worker == "human" and type(task) is not int:
             raise ValueError("人工接管需指定工单")
@@ -584,6 +634,15 @@ class Company:
                     worker != "local"
                 ):
                     continue
+                if not t.get("active", True):
+                    continue
+                if dispatch is not None:
+                    if (worker != "codex" or task != i or t["action"] != "consult" or not t.get("director")
+                            or t["director"] != dispatch["plan"] or t["agent"] != dispatch["agent"]
+                            or t["title"] != dispatch["title"] or t["source"]
+                            or agents[t["agent"]]["role"] != dispatch["role"]):
+                        continue
+                    t = dict(t, director=None)
                 if worker == "human":
                     if t.get("hold", {}).get("kind") != "human":
                         continue
@@ -613,7 +672,15 @@ class Company:
                     continue
                 db.execute("DELETE FROM holds WHERE task=?", (i,))
                 if chosen not in ("host", "local", "human"):
-                    cfg = models.resolve(chosen)
+                    try:
+                        cfg = models.resolve(chosen)
+                    except ValueError as exc:
+                        if task is not None or worker != "bound":
+                            raise
+                        # A removed profile must not stop workers on unrelated bindings.
+                        db.execute("UPDATE tasks SET state='failed', summary=? WHERE id=?", (str(exc), i))
+                        event(db, "failed", str(exc), i, t["agent"])
+                        continue
                     model_info = {k: cfg[k] for k in ("id", "provider", "model")}
                     model_info["fingerprint"] = digest(cfg)
                 spec = ROLES[t["duty"]] if "duty" in t else catalog(db)[agent["role"]]
@@ -636,10 +703,13 @@ class Company:
                         attempt=attempt,
                         inputs=inputs,
                         input_revision=src["revision"] if src else None,
-                        skills=skills_for(spec),
+                        skills=[] if dispatch else skills_for(spec),
                         upstream=[self._evidence(db, graph[p]) for p in t["deps"]],
                     )
-                    if spec["team"] != "内容" and t["action"] in ("consult", "page_review", "blueprint", "audit"):
+                    if dispatch:
+                        packet["director"] = dispatch
+                        packet["agent"] = {k: agent[k] for k in ("id", "role", "name", "profile")}
+                    elif spec["team"] != "内容" and t["action"] in ("consult", "page_review", "blueprint", "audit"):
                         summary = protection.report(db)
                         packet["protection_review"] = protection.brief(summary)
                         current_parts = protection.read(db, "protection").get("parts", [])
@@ -651,12 +721,14 @@ class Company:
                         if t["action"] != "consult":
                             packet["protection_review"]["hold"] = protection.hold(
                                 summary, None if t["action"] == "audit" else t["source"])
-                    if chosen != "local":
+                    if chosen != "local" and not dispatch:
+                        packet["handoff"] = work_order(t, graph, agents, src, spec)
                         packet["conversation"] = collab.context(db, t)
                         collab.agent_space(self, agent["id"])
                     from .knowledge import attach
 
-                    attach(self, packet, t.get("duty") or agent["role"], catalog(db))
+                    if not dispatch:
+                        attach(self, packet, t.get("duty") or agent["role"], catalog(db))
                     folder = self.root / "runs" / run
                     folder.mkdir(parents=True)
                     write_new(folder / "packet.json", packet)
@@ -726,7 +798,8 @@ class Company:
         return self._finish(
             run,
             token,
-            dict(verdict="review", summary=data["advice"][:120], data=data),
+            dict(verdict="block" if data.get("outcome") == "revise" else "review",
+                 summary=data["advice"][:120], data=data),
             advisory=True,
         )
 
@@ -748,7 +821,7 @@ class Company:
                 if i in seen:
                     continue
                 seen.add(i)
-                if graph[i]["state"] != "done" or graph[i]["verdict"] == "block":
+                if graph[i]["state"] != "done" or graph[i]["verdict"] == "block" or graph[i].get("needs_revision"):
                     raise ValueError("提案上游有阻断，请先修订")
                 self._evidence(db, graph[i])
                 from .collab import gate
@@ -811,7 +884,7 @@ class Company:
                     result["summary"] = review["hold"] + " · " + result["summary"]
                 if review.get("parts") or review["hold"]:
                     result["data"]["protection_review"] = review
-            if packet["task"]["action"] == "route":
+            if packet["task"]["action"] in ("place", "route"):
                 sources = {s["id"]: s for s in rows(db, "SELECT * FROM inputs")}
                 reason = route_hold(db, graph[r["task"]], graph, sources)
                 if reason:

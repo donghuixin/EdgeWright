@@ -344,6 +344,15 @@
       hint('按下方列表顺序依次创建研判单。成员领取或获授权执行后，答复会发到群组。') +
       people() +
       '</div>';
+    const bind =
+      '<div class="ch-bind">' +
+      select('inputRef',option('', '研判输入 · 仅题面') +
+        Object.keys(S.inputs).filter(k => k !== 'dev-history' && !k.startsWith('rd-spec-'))
+          .map(k => option(k,k + ' · v' + S.inputs[k].revision)).join(''), '派研判或讨论时附工程输入') +
+      select('parentRef',option('', '前序交付 · 可选') +
+        active().filter(t => t.state === 'done' && t.run).reverse()
+          .map(t => option(t.id, '#' + t.id + ' ' + cut(t.title,50))).join(''), '派研判或讨论时附上游工单') +
+      '</div>';
     const composer =
       '<div class="ch-compose">' +
       '<small class="ch-destination">' +
@@ -354,6 +363,7 @@
         team ? '写下问题或分享项目进展…' : '给' + nameOf(room) + '发送消息…',
         drafts.get('room:' + room),
       ) +
+      bind +
       '<div class="ch-row">' +
       invitation +
       '<small class="ch-shortcut">Ctrl + Enter</small>' +
@@ -867,6 +877,16 @@
     }
     if (op === 'ask' || op === 'human') Object.assign(p, { body: val('body'), target: val('target') });
     if (op === 'discuss') p.body = val('body');
+    if (op === 'discuss' || op === 'send') {
+      if (val('inputRef')) {
+        p.source = val('inputRef');
+        p.input_sha = S.inputs[p.source].sha256;
+      }
+      if (val('parentRef')) {
+        p.parent = Number(val('parentRef'));
+        p.expected = S.tasks.find(t => t.id === p.parent)?.run;
+      }
+    }
     if (op === 'panel' || op === 'discuss') {
       p.reviewers = Array.from(root.querySelectorAll('input[name=vote]:checked'), (x) => x.value);
       if (p.reviewers.length < 2 || p.reviewers.length > 8) throw Error('请选择 2 至 8 位工程师。');
